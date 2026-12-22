@@ -42,15 +42,38 @@ label,.lb{display:block;font-weight:700;font-size:14px;margin:0 0 4px}
 .tag{font-weight:400;font-size:12px;color:var(--sub);margin-left:6px;white-space:nowrap}
 .tag.own{color:var(--warn);font-weight:700}
 summary{cursor:pointer;font-weight:700;min-height:32px}
-.slots{display:grid;grid-template-columns:1fr;gap:18px}
+.slots{display:grid;grid-template-columns:1fr;gap:22px}
 @media(min-width:760px){.slots{grid-template-columns:1fr 1fr}}
-.slot+.slot{border-top:1px solid var(--line);padding-top:16px}
-@media(min-width:760px){.slot+.slot{border-top:0;padding-top:0}}
+.slot{--c:#1f5fa8;--cb:#f0f6fd;border:2px solid var(--c);border-radius:10px;background:var(--cb);padding:0 12px 14px;overflow:hidden}
+.slot[data-s="1"]{--c:#b04a00;--cb:#fff6ec}
+.sh{display:flex;align-items:center;gap:10px;margin:0 -12px 12px;padding:8px 12px;background:var(--c);color:#fff;font-weight:700}
+.sh span{white-space:nowrap;font-size:14px}
+.sh input{color:var(--ink);font-weight:700;border-color:transparent;min-height:40px}
+#shoot{background:#1f5fa8;border-color:#1f5fa8}
+#shoot.aft{background:#b04a00;border-color:#b04a00}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin-bottom:14px;border-radius:10px;background:#d5dfe2;scroll-margin-top:70px}
+.tabs button{border:0;background:transparent;font-weight:700}
+.tabs button[aria-selected=true]{background:#fff;box-shadow:0 1px 3px #0003}
+.shc{display:flex;gap:12px;align-items:center;width:100%;text-align:left;padding:10px 12px;margin-bottom:10px}
+.shc>span{flex:1;min-width:0}
+.shc b{display:block;font-size:17px;overflow-wrap:anywhere}
+.shc img,.shc i{width:84px;height:63px;object-fit:cover;border-radius:6px;background:#dde5e8;flex:none}
+.st{display:inline-block;font-size:13px;font-weight:700;border-radius:20px;padding:1px 10px;background:#e2f1e4;color:#1d6328}
+.st.yet{background:var(--warn-bg);color:var(--warn)}
+.mini{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mini figure{margin:0;min-width:0;border:2px solid #1f5fa8;border-radius:8px;overflow:hidden;background:#dde5e8}
+.mini figure+figure{border-color:#b04a00}
+.mini figcaption{background:#1f5fa8;color:#fff;font-size:13px;font-weight:700;padding:2px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini figure+figure figcaption{background:#b04a00}
+.mini img,.mini p{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;margin:0}
+.mini p{display:grid;place-items:center;color:var(--sub);font-size:14px}
+.sum{margin:8px 0 0;font-size:14px;overflow-wrap:anywhere}
 .ph{width:100%;aspect-ratio:4/3;border-radius:6px;background:#dde5e8;display:block;object-fit:contain}
 button.ph{border:2px dashed #8fa3ab;color:var(--main);font-weight:700}
 button.ph.next{border-color:var(--main);background:var(--soft)}
 .page{scroll-margin-top:70px;content-visibility:auto;contain-intrinsic-size:auto 1400px}
-.page h2{font-size:16px;margin:0;flex:1}
+.page.cmp{contain-intrinsic-size:auto 260px}
+.page h2{font-size:17px;margin:0;flex:1 0 auto;max-width:100%;overflow-wrap:anywhere}
 #bar{position:fixed;left:0;right:0;bottom:0;z-index:6;background:#fff;border-top:1px solid var(--line);padding:8px 12px;padding-bottom:max(8px,env(safe-area-inset-bottom))}
 #bar>div{max-width:1100px;margin:0 auto}
 #clip{display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:6px}
@@ -60,7 +83,8 @@ button.ph.next{border-color:var(--main);background:var(--soft)}
 dialog{border:0;border-radius:12px;padding:18px;width:min(560px,calc(100vw - 24px));max-height:88vh;overflow:auto;color:var(--ink)}
 dialog::backdrop{background:#0008}
 dialog h2{margin:0 0 10px;font-size:18px}
-#toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:20;background:#1c2529;color:#fff;border-radius:8px;padding:10px 16px;max-width:90vw;font-size:15px}
+dialog #toast{top:70px;bottom:auto}
+#toast{position:fixed;left:50%;bottom:220px;width:max-content;transform:translateX(-50%);z-index:20;background:#1c2529;color:#fff;border-radius:8px;padding:10px 16px;max-width:90vw;font-size:15px}
 [hidden]{display:none!important}
 .item{display:flex;gap:10px;align-items:center}
 .item b{display:block;overflow-wrap:anywhere}
@@ -84,6 +108,7 @@ const DEFAULTS={
   capB:'作業前', capA:'作業後', sheet:'写真台帳', file:'{件名}_写真台帳_{日付}',
   labels:['工事件名','撮影日','撮影場所','作業内容'],
   mailSubj:'{件名}　写真台帳', mailBody:'写真台帳（PDF・エクセル）をお送りします。',
+  photoRoot:'title', // 写真をまとめるフォルダ名：title=工事件名 facility=施設名
   photoName:'{建屋}_{部屋}_{見出し}', // 写真のファイル名
   split:'', // シート分け：''=分けない 0=施設名 1=棟・階 1a=棟だけ 2=部屋 3=位置
   places:['施設名（例：〇〇高等学校）','棟・階（例：1号棟　1階）','部屋（例：EPS）','位置（例：天井）']
@@ -102,7 +127,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,9);
 const p2=n=>String(n).padStart(2,'0');
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`};
-const VER='324d919387';
+const VER='afd31eda73';
 let toastT;const toastEl=$('#toast');
 /* 出力・設定の画面が開いているときは、その中に出さないと後ろに隠れる */
 function toast(m,ms=2600){const t=toastEl,d=$('#dlg');(d.open?d:document.body).append(t);t.textContent=m;t.hidden=false;clearTimeout(toastT);if(ms)toastT=setTimeout(()=>t.hidden=true,ms)}
@@ -241,11 +266,13 @@ async function loadUrls(){
     r.onsuccess=()=>{const c=r.result;if(!c)return ok();urls.set(c.value.id,URL.createObjectURL(new Blob([c.value.thumb],{type:'image/jpeg'})));c.continue()};r.onerror=()=>ng(r.error)}));
 }
 async function editor(){
+  tab='work';opened.clear();
   bc?.postMessage(L.id);
   await loadUrls();
   $('#app').innerHTML=`<header><button data-a="home" aria-label="一覧へ戻る">一覧</button><h1 id="ttl"></h1><button data-a="cfg">設定</button><button data-a="out">出力</button></header>
   <main>
-    <details class="card" ${L.title?'':'open'}><summary>共通の内容（全ページに入ります）</summary>
+    <div class="tabs" role="tablist"><button role="tab" data-a="tab" data-n="work"></button><button role="tab" data-a="tab" data-n="list"></button></div>
+    <details id="common" class="card" ${L.title?'':'open'}><summary>共通の内容（全ページに入ります）</summary>
       <div class="fld"><label for="c-title">${esc(cfg.labels[0])}</label><input id="c-title" data-c="title" value="${esc(L.title)}" autocomplete="off">
         <input data-c="title2" value="${esc(L.title2)}" aria-label="${esc(cfg.labels[0])} 2行目" placeholder="2行目（長いときだけ）" autocomplete="off" style="margin-top:6px"></div>
       <div class="fld"><label for="c-date">${esc(cfg.labels[1])}</label><input id="c-date" type="date" min="1901-01-01" max="9999-12-31" data-c="date" value="${esc(L.date)}"></div>
@@ -256,7 +283,7 @@ async function editor(){
       <button class="sm" data-a="unify">個別の変更も消して、全ページを共通に戻す</button>
     </details>
     <div id="pages"></div>
-    <button style="width:100%" data-a="addp">ページを追加</button>
+    <button id="addp" style="width:100%" data-a="addp">ページを追加</button>
   </main>
   <div id="bar"><div>
     <div id="clip" hidden><span class="grow"></span><button class="sm" data-a="unclip">解除</button></div>
@@ -268,19 +295,44 @@ async function editor(){
   $('#mode').value=L.mode||'pair';
   drawPages();scrollTo(0,0);
 }
+/* 画面の切り替え：work=撮影中（前後がそろっていないページだけ） list=シート一覧 sheet=選んだシートのページ一覧 */
+let tab='work';const opened=new Set(); // opened=シートのページ一覧で、編集のために開いているページ
+const full=p=>p.slots.every(s=>s.photo);
+function visible(p){return tab==='work'?!full(p):norm(sheetName(p))===curKey()}
+function compact(p){return tab==='sheet'&&!opened.has(p.id)}
 const cp=(f,k)=>`<button class="sm" data-a="copy" data-f="${f}" data-k="${k}">コピー</button>${k==='common'?'':`<button class="sm" data-a="paste" data-f="${f}" data-k="${k}">ペースト</button>`}`;
 function drawPages(){
   sortPages();
-  $('#pages').innerHTML=L.pages.map((p,i)=>`<section class="card page" id="p-${p.id}" data-p="${i}">
-    <div class="row" style="margin-bottom:10px"><h2 data-h>${esc(pageLabel(p))}</h2>
-      <button class="sm" data-a="up" aria-label="${esc(pageLabel(p))}を上へ">上へ</button><button class="sm" data-a="down" aria-label="${esc(pageLabel(p))}を下へ">下へ</button><button class="sm red" data-a="delp" aria-label="${esc(pageLabel(p))}を削除">削除</button></div>
-    <div class="slots">${p.slots.map((s,j)=>slotHtml(p,i,s,j)).join('')}</div></section>`).join('');
+  $('#common').hidden=tab!=='work';$('#addp').hidden=tab==='list';
+  if(tab==='list')$('#pages').innerHTML=(L.split===''?'<p class="note">「撮影中」の「共通の内容」で「エクセルのシート分け」を選ぶと、建屋ごとに分かれます。</p>':'')+sheets().map(sheetCard).join('');
+  else{
+    const ps=L.pages.map((p,i)=>visible(p)?pageHtml(p,i):'').join('');
+    $('#pages').innerHTML=tab==='sheet'?`<div class="row" style="margin-bottom:12px"><button class="sm" data-a="tab" data-n="list">← シート一覧</button><h2 class="grow" style="font-size:18px;margin:0;overflow-wrap:anywhere" data-sn></h2></div>${ps}`
+      :ps||'<div class="card"><b>撮影中のページはありません。</b><p class="note">前後がそろったページは「シート一覧」にあります。下のボタンで、次のページを撮影できます。</p></div>';
+  }
   refresh();
 }
+const setName=s=>L.split===''?'すべてのページ':sheetLabel(s.name);
+function sheetCard(s){
+  const yet=s.pages.filter(p=>!full(p)).length,ph=s.pages.flatMap(p=>p.slots).filter(x=>x.photo),u=ph.length&&urls.get(ph[0].photo);
+  return `<button class="card shc" data-a="osheet" data-id="${esc(s.pages[0].id)}">${u?`<img alt="" src="${u}">`:'<i></i>'}<span><b>${esc(setName(s))}</b><span class="note">${s.pages.length}ページ・写真${ph.length}枚</span><br>${yet?`<span class="st yet">撮影中 ${yet}ページ</span>`:'<span class="st">すべて撮影済み</span>'}</span>›</button>`;
+}
+function pageHtml(p,i){
+  const c=compact(p),l=esc(pageLabel(p)),sh=tab!=='work';
+  return `<section class="card page ${c?'cmp':''}" id="p-${p.id}" data-p="${i}">
+    <div class="row" style="margin-bottom:10px"><h2 data-h>${l}</h2>
+      ${sh&&!c?`<button class="sm" data-a="up" aria-label="${l}を上へ">上へ</button><button class="sm" data-a="down" aria-label="${l}を下へ">下へ</button>`:''}
+      ${tab==='sheet'?`<button class="sm" data-a="edit" aria-label="${l}を${c?'編集':'閉じる'}">${c?'編集':'閉じる'}</button>`:''}
+      ${c?'':`<button class="sm red" data-a="delp" aria-label="${l}を削除">削除</button>`}</div>
+    ${c?`<div class="mini">${p.slots.map((s,j)=>`<figure><figcaption data-cap="${j}"></figcaption>${s.photo?`<img loading="lazy" alt="${l} ${j?'下段':'上段'}の写真" src="${urls.get(s.photo)||''}">`:'<p>写真なし</p>'}</figure>`).join('')}</div><p class="sum" data-sum></p>`
+      :`<div class="slots">${p.slots.map((s,j)=>slotHtml(p,i,s,j)).join('')}</div>`}</section>`;
+}
+/* 一覧用の短い説明：日付、場所、作業内容の1行目 */
+const summary=p=>[fmtDate(val(p,0,'date')),val(p,0,'place').slice(1).filter(Boolean).join(' '),val(p,0,'work').split('\n')[0]].filter(Boolean).join('　／　');
 function slotHtml(p,i,s,j){
   const k=i+'.'+j,n=esc(`${pageLabel(p)} ${j?'下段':'上段'} `);
   return `<div class="slot" data-s="${j}">
-    <input data-v="cap" data-k="${k}" aria-label="${n}写真の見出し" style="font-weight:700;margin-bottom:6px">
+    <div class="sh"><span>${j?'下段':'上段'}</span><input data-v="cap" data-k="${k}" aria-label="${n}写真の見出し"></div>
     ${s.photo?`<img class="ph" loading="lazy" alt="${n}の写真" src="${urls.get(s.photo)||''}">
       <div class="row" style="margin-top:6px"><button class="sm" data-a="shot" data-k="${k}">撮り直す</button><button class="sm" data-a="pick" data-k="${k}">選び直す</button>${j?'':`<button class="sm" data-a="swap">上下入替</button>`}<button class="sm red" data-a="delph" data-k="${k}">写真を削除</button></div>`
     :`<button class="ph" data-a="shot" data-k="${k}">ここに撮影</button><div class="row" style="margin-top:6px"><button class="sm" data-a="pick" data-k="${k}">アルバムから選ぶ</button>${j?'':`<button class="sm" data-a="swap">上下入替</button>`}</div>`}
@@ -305,15 +357,21 @@ function refresh(){
   const c=$('#clip');c.hidden=!clip;
   if(clip)$('span',c).textContent=`コピー中（${cfg.labels[clip.f==='place'?2:3]}）：${(clip.f==='place'?clip.v.filter(Boolean).join(' '):clip.v.replace(/\n/g,' '))||'空欄'}`;
   const g=sheets(),keys=L.pages.map(p=>norm(sheetName(p))),no=new Map();g.forEach(s=>s.pages.forEach((p,i)=>no.set(p,i+1)));
-  $$('#pages [data-h]').forEach((h,i)=>{h.textContent=pageLabel(L.pages[i],no.get(L.pages[i]))});
-  $$('#pages [data-a=up]').forEach((b,i)=>b.disabled=!i||keys[i-1]!==keys[i]);
-  $$('#pages [data-a=down]').forEach((b,i)=>b.disabled=keys[i+1]!==keys[i]);
+  const ix=e=>+e.closest('[data-p]').dataset.p,pg=e=>L.pages[ix(e)];
+  $$('#pages [data-h]').forEach(h=>{h.textContent=pageLabel(pg(h),no.get(pg(h)))});
+  $$('#pages [data-a=up]').forEach(b=>{const i=ix(b);b.disabled=!i||keys[i-1]!==keys[i]});
+  $$('#pages [data-a=down]').forEach(b=>{const i=ix(b);b.disabled=keys[i+1]!==keys[i]});
+  $$('#pages [data-cap]').forEach(e=>{e.textContent=val(pg(e),+e.dataset.cap,'cap')});
+  $$('#pages [data-sum]').forEach(e=>{e.textContent=summary(pg(e))});
+  $$('.tabs button').forEach(b=>{const w=b.dataset.n==='work';b.textContent=w?`撮影中（${L.pages.filter(p=>!full(p)).length}ページ）`:'シート一覧'+(L.split===''?'':`（${g.length}）`);b.setAttribute('aria-selected',w===(tab==='work'))});
   $('#shrow').hidden=L.split==='';
-  const ck=curKey(),so=L.split===''?'':g.map(s=>`<option value="${esc(s.pages[0].id)}" ${s.k===ck?'selected':''}>${esc(sheetLabel(s.name))}（${s.pages.length}ページ）</option>`).join('');
+  const ck=curKey(),sn=$('#pages [data-sn]');if(sn){const s=g.find(s=>s.k===ck);sn.textContent=`${setName(s)}（${s.pages.length}ページ）`}
+  const so=L.split===''?'':g.map(s=>`<option value="${esc(s.pages[0].id)}" ${s.k===ck?'selected':''}>${esc(sheetLabel(s.name))}（${s.pages.length}ページ）</option>`).join('');
   if($('#sheet').dataset.o!==so){$('#sheet').innerHTML=so;$('#sheet').dataset.o=so}
   const t=nextTarget();
   $('main').style.paddingBottom=$('#bar').offsetHeight+44+'px';
   $('#shoot').textContent=`${t.i<L.pages.length?pageLabel(L.pages[t.i]):(L.split===''?'':sheetLabel(sheetName(curPage()))+' ')+(g.find(s=>s.k===ck).pages.length+1)+'ページ'} ${t.i<L.pages.length?val(L.pages[t.i],t.j,'cap'):(t.j?cfg.capA:cfg.capB)} を撮影`;
+  $('#shoot').classList.toggle('aft',t.j===1);
   $$('button.ph').forEach(b=>b.classList.toggle('next',b.dataset.k===t.i+'.'+t.j));
 }
 /* 次に写真が入る枠（今のシートの中）。空きがなければ新しいページになる */
@@ -354,9 +412,16 @@ async function take(files){
       if(old)await dropPhoto(old);
       last={p:L.pages[t.i],j:t.j};done++;
     }
-    if(last){drawPages();$('#p-'+last.p.id+` [data-s="${last.j}"]`).scrollIntoView({block:'center'})}
+    const fin=last&&full(last.p);
+    if(last){
+      if(tab==='list')tab='work';
+      drawPages();
+      // 前後がそろったページは「撮影中」から消えるので、次に撮る所を表示する
+      if(tab==='work'&&fin){const n=L.pages[nextTarget().i];((n&&$('#p-'+n.id))||$('.tabs')).scrollIntoView()}
+      else ($('#p-'+last.p.id+` [data-s="${last.j}"]`)||$('#p-'+last.p.id)).scrollIntoView({block:'center'});
+    }
     if(bad.length)toast(`${bad.length}枚は読み込めない形式でした：${bad.join('、')}`,8000);
-    else toast(files.length>1?`${done}枚を台帳に入れました。`:`${pageLabel(last.p)}に入れました。`);
+    else toast(files.length>1?`${done}枚を台帳に入れました。`:fin&&tab==='work'?`${pageLabel(last.p)}の前後がそろったので、「シート一覧」に移しました。`:`${pageLabel(last.p)}に入れました。`);
   }catch(e){if(L){drawPages();fail(e,'写真を保存できませんでした')}}
   finally{busy=false;target=null}
 }
@@ -408,19 +473,21 @@ document.addEventListener('input',e=>{
   const el=e.target,d=el.dataset;if(!L)return;
   if(d.c){if(d.c==='place')L.place[+d.i]=el.value;else L[d.c]=el.value;touch();refresh()}
   else if(d.v){const {p,j,s}=at(d.k);let v=el.value;
-    const h=inherited(p,j,d.v);
+    const h=inherited(p,j,d.v),b0=sheetName(p);
     if(d.v==='place'){const o=[...(s.place||[null,null,null,null])];o[+d.i]=v===h[+d.i]?null:v;s.place=o.every(x=>x===null)?null:o}
-    else s[d.v]=v===h?null:v;touch();refresh()}
+    else s[d.v]=v===h?null:v;
+    keepCur(p,b0);touch();refresh()}
 });
 document.addEventListener('change',e=>{
   const id=e.target.id,v=e.target.value;if(!L)return;
+  if(id==='proot'){cfg.photoRoot=v;saveCfg();$('#rd').textContent='';ready=null;return} // 端末に覚えるので、次の台帳でも同じになる
   if(id==='mode'){L.mode=v;touch();refresh()}
   else if(busy&&(id==='split'||id==='sheet')){toast('処理中です。少しお待ちください。');e.target.value=id==='split'?L.split:$('#sheet option[selected]').value}
   else if(id==='split'){L.split=cfg.split=v;saveCfg();touch();drawPages()}
-  else if(id==='sheet'){L.cur=v;touch();refresh();gotoSheet()}
+  else if(id==='sheet'){L.cur=v;touch();if(tab==='sheet'){opened.clear();drawPages();scrollTo(0,0)}else{refresh();gotoSheet()}}
 });
 /* 今のシートの、次に写真が入る所（なければ最後のページ）を表示する */
-function gotoSheet(){const t=nextTarget(),k=curKey(),p=L.pages[t.i]||L.pages.filter(p=>norm(sheetName(p))===k).at(-1);$('#p-'+p.id).scrollIntoView()}
+function gotoSheet(){const t=nextTarget(),k=curKey(),p=L.pages[t.i]||L.pages.filter(p=>norm(sheetName(p))===k).at(-1);$('#p-'+p.id)?.scrollIntoView()}
 function sheetDialog(){
   const i=splitAt();document.body.append(toastEl);
   $('#dlg').innerHTML=`<h2>新しいシート</h2><label for="ns">${esc(placeName(i))}に入れる文言</label><input id="ns" autocomplete="off" placeholder="${esc(cfg.places[i])}">
@@ -435,12 +502,14 @@ function addSheet(){
   else{
     // 文言も写真もない最初のページは、そのまま使う
     const c=curPage(),reuse=sheetName(c)===''&&!c.slots.some(s=>s.photo),p=reuse?c:newPage(),s=p.slots[0];
-    s.place=[...(s.place||[null,null,null,null])];s.place[i]=v;if(!reuse)L.pages.push(p);L.cur=p.id;toast(`「${sheetName(p)}」シートを追加しました。`);
+    s.place=[...(s.place||[null,null,null,null])];s.place[i]=v;if(!reuse)L.pages.push(p);L.cur=p.id;opened.add(p.id);toast(`「${sheetName(p)}」シートを追加しました。`);
   }
+  if(tab==='list')tab='work';
   touch();$('#dlg').close();drawPages();gotoSheet();
 }
 document.addEventListener('keydown',e=>{if(e.target.id==='ns'&&e.key==='Enter'&&!e.isComposing){e.preventDefault();$('[data-a=addsheet]').click()}});
 document.addEventListener('focusout',e=>{if(L&&e.target.dataset?.v)setTimeout(()=>L&&$('#pages')&&refresh(),0)});
+function keepCur(p,b0){if(curPage()!==p||norm(sheetName(p))===norm(b0))return;const o=L.pages.find(x=>x!==p&&norm(sheetName(x))===norm(b0));if(o)L.cur=o.id}
 const moved=(p,b0)=>norm(sheetName(p))===norm(b0)?'':`このページは「${sheetLabel(sheetName(p))}」シートに移りました。`;
 let acting=false; // 二度押し防止
 document.addEventListener('click',async e=>{
@@ -463,18 +532,21 @@ document.addEventListener('click',async e=>{
     case 'cfg':settings();break;
     case 'out':output();break;
     case 'close':$('#dlg').close();break;
+    case 'tab':tab=b.dataset.n;opened.clear();drawPages();scrollTo(0,0);break;
+    case 'osheet':L.cur=id;tab='sheet';opened.clear();touch();drawPages();scrollTo(0,0);break;
+    case 'edit':{const p=L.pages[pi];if(!opened.delete(p.id))opened.add(p.id);drawPages();$('#p-'+p.id).scrollIntoView();break}
     case 'newsheet':sheetDialog();break;
     case 'addsheet':addSheet();break;
     case 'shoot':pick($('#cam'),nextTarget());break;
     case 'album':$('#alb').multiple=true;pick($('#alb'),null);break;
     case 'shot':case 'pick':{const {i,j}=at(k);const inp=$(a==='shot'?'#cam':'#alb');inp.multiple=false;pick(inp,{i,j});break}
     case 'copy':clip={f,v:structuredClone(k==='common'?L[f]:val(at(k).p,at(k).j,f))};refresh();toast('コピーしました。入れたい所の「ペースト」を押してください。');break;
-    case 'paste':if(clip&&clip.f===f){const {p,s}=at(k),b0=sheetName(p);s[f]=structuredClone(clip.v);touch();refresh();toast('ペーストしました。'+moved(p,b0))}break;
+    case 'paste':if(clip&&clip.f===f){const {p,s}=at(k),b0=sheetName(p);s[f]=structuredClone(clip.v);keepCur(p,b0);touch();refresh();toast('ペーストしました。'+moved(p,b0))}break;
     case 'unclip':clip=null;refresh();break;
-    case 'reset':{const {p,s}=at(k),b0=sheetName(p);s[f]=null;touch();refresh();if(moved(p,b0))toast(moved(p,b0));break}
+    case 'reset':{const {p,s}=at(k),b0=sheetName(p);s[f]=null;keepCur(p,b0);touch();refresh();if(moved(p,b0))toast(moved(p,b0));break}
     case 'unify':if(confirm('撮影日・撮影場所・作業内容の個別の変更をすべて消し、全ページを共通の内容に戻します。'+(L.split===''?'':'シート分けの文言は残します。')+'よろしいですか？')){
       L.pages.forEach(p=>{const i=splitAt(),v=L.split===''?null:p.slots[0].place?.[i]??null;p.slots.forEach(s=>{s.date=s.place=s.work=null});if(v!==null){p.slots[0].place=[null,null,null,null];p.slots[0].place[i]=v}});touch();refresh();toast('全ページを共通の内容に戻しました。')}break;
-    case 'addp':{const p=newPageHere();L.pages.push(p);touch();drawPages();$('#p-'+p.id).scrollIntoView();break}
+    case 'addp':{const p=newPageHere();opened.add(p.id);L.pages.push(p);touch();drawPages();$('#p-'+p.id).scrollIntoView();break}
     case 'up':case 'down':{const q=pi+(a==='up'?-1:1);[L.pages[pi],L.pages[q]]=[L.pages[q],L.pages[pi]];touch();drawPages();$('#p-'+L.pages[q].id).scrollIntoView();break}
     case 'delp':{const p=L.pages[pi];if(!confirm(`${pageLabel(p)}を写真ごと削除します。元に戻せません。よろしいですか？`))return;
       const old=L.pages.slice(),cur0=L.cur,k0=norm(sheetName(p)); // 画面のページ番号とデータがずれないよう、変えたらすぐ描き直す
@@ -532,7 +604,8 @@ function output(){
     <button class="pri" data-a="mk" data-t="pdf" ${ps.length?'':'disabled'}>PDFを作る</button>
     <button class="pri" data-a="mk" data-t="xlsx" ${ps.length?'':'disabled'}>エクセルを作る</button>
     <button class="pri" data-a="mk" data-t="mail" ${ps.length?'':'disabled'}>PDFとエクセルをメールで送る</button>
-    <button data-a="mk" data-t="photos" ${ps.length?'':'disabled'}>写真だけをまとめて保存（建屋ごとのフォルダ）</button></div>
+    <button data-a="mk" data-t="photos" ${ps.length?'':'disabled'}>写真だけをまとめて保存（建屋ごとのフォルダ）</button>
+    <div class="row"><label for="proot" style="margin:0">写真のフォルダ名</label><select id="proot" class="grow" style="width:auto"><option value="title">${esc(cfg.labels[0])}</option><option value="facility" ${cfg.photoRoot==='facility'?'selected':''}>施設名</option></select></div></div>
   <div id="rd" class="note"></div>
   <details style="margin-top:12px"><summary style="font-size:14px">バックアップ（機種変更・別の端末で続きを編集するとき）</summary>
     <button style="margin-top:6px" data-a="mk" data-t="zip">バックアップを作る</button></details>
@@ -571,17 +644,17 @@ async function getPhoto(id){
   }finally{URL.revokeObjectURL(u)}
 }
 async function make(t){
-  const rd=$('#rd');$$('[data-a=mk]').forEach(b=>b.disabled=true);rd.textContent='作成中です…';
+  const rd=$('#rd');$$('[data-a=mk],#proot').forEach(b=>b.disabled=true);rd.textContent='作成中です…';
   busy=true;await flush();await new Promise(r=>setTimeout(r,30));
   const prog=(i,n)=>{rd.textContent=`作成中です… ${i}/${n}`};
   try{
     if(t==='mail'||t==='light'){light=t==='light';await makeMail(rd,prog);return}
     const [parts,mime]=t==='pdf'?[await makePdf(prog),PDF_T]:t==='xlsx'?[await makeXlsx(prog),XLSX_T]:[await(t==='photos'?makePhotos:makeBackup)(prog),'application/zip'];
-    ready=new File(parts,t==='photos'?fileName('zip').replace(/\.zip$/,'_写真.zip'):fileName(t),{type:mime});
+    ready=new File(parts,t==='photos'?photoRoot(L.place[0])+'_写真.zip':fileName(t),{type:mime});
     let sh=false;try{sh=!!navigator.canShare?.({files:[ready]})}catch(e){}
     rd.innerHTML=`<p><b>${esc(ready.name)}</b>（${(ready.size/1048576).toFixed(1)}MB）ができました。</p><div class="row"><button class="pri" data-a="save">この端末に保存</button>${sh?'<button data-a="share">共有（メールなどで送る）</button>':''}</div>`;
   }catch(e){rd.innerHTML='<div class="warn">作成できませんでした。もう一度お試しください。</div>';fail(e,'作成できませんでした')}
-  finally{busy=false;light=false;$$('[data-a=mk]').forEach(b=>b.disabled=b.dataset.t!=='zip'&&!outPages().length)}
+  finally{busy=false;light=false;$('#proot')&&($('#proot').disabled=false);$$('[data-a=mk]').forEach(b=>b.disabled=b.dataset.t!=='zip'&&!outPages().length)}
 }
 function download(f){const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
 function workLines(v){const a=String(v).replace(/\r/g,'').split('\n');return a.length<=WORK_LINES?a:[...a.slice(0,WORK_LINES-1),a.slice(WORK_LINES-1).filter(Boolean).join('　')]}
@@ -629,17 +702,18 @@ async function unzip(buf){
 }
 
 /* ----- 写真だけをまとめる：建屋ごとのフォルダに、建屋名＋部屋の名前で入れる ----- */
-const safe=s=>oneLine(s).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').slice(0,60).replace(/^[. ]+|[. ]+$/g,'');
+const safe=s=>oneLine(s).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').slice(0,50).replace(/^[. ]+|[. ]+$/g,'');
+const photoRoot=facility=>cfg.photoRoot==='facility'?safe(facility)||'施設名なし':safe(L.title)||'工事件名なし';
 function photoNames(){
   const out=[],used=new Set(),cnt=new Map();
   for(const p of outPages()){
     const no=new Map(); // このページが、同じ建屋・部屋の何ページ目か（作業前と作業後で番号をそろえる）
     for(const [j,s] of p.slots.entries()){if(!s.photo)continue;
-      const pl=val(p,j,'place'),b=bldg(pl[1]),k=norm(b+'|'+oneLine(pl[2]));
+      const pl=val(p,j,'place'),b=bldg(pl[1]),root=photoRoot(pl[0]),k=norm(root+'|'+b+'|'+oneLine(pl[2]));
       if(!no.has(k)){cnt.set(k,(cnt.get(k)||0)+1);no.set(k,cnt.get(k))}
       const m={'{施設}':pl[0],'{建屋}':b,'{部屋}':pl[2],'{位置}':pl[3],'{見出し}':val(p,j,'cap'),'{日付}':val(p,j,'date').replace(/-/g,'')};
-      const base=cfg.photoName.replace(/\{(?:施設|建屋|部屋|位置|見出し|日付)\}/g,x=>safe(m[x])).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').replace(/_{2,}/g,'_').replace(/^[_. ]+|[_. ]+$/g,'').slice(0,120)||'写真';
-      const dir=safe(b)||'建屋名なし';let n=no.get(k),f;
+      const base=cfg.photoName.replace(/\{(?:施設|建屋|部屋|位置|見出し|日付)\}/g,x=>safe(m[x])).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').replace(/_{2,}/g,'_').replace(/^[_. ]+|[_. ]+$/g,'').slice(0,90)||'写真';
+      const dir=root+'/'+(safe(b)||'建屋名なし');let n=no.get(k),f;
       do{f=dir+'/'+base+(n>1?'_'+n:'')+'.jpg';n++}while(used.has(norm(f)));
       used.add(norm(f));out.push([f,s.photo])}
   }
