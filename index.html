@@ -28,7 +28,7 @@ textarea{resize:vertical;line-height:1.45}
 header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top));background:var(--main);color:#fff}
 header h1{flex:1;min-width:0;margin:0;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header button{background:transparent;border-color:#ffffff66;color:#fff}
-main{max-width:1100px;margin:0 auto;padding:12px 12px 170px}
+main{max-width:1100px;margin:0 auto;padding:12px 12px calc(220px + env(safe-area-inset-bottom))}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .grow{flex:1;min-width:0}
@@ -99,12 +99,17 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,9);
 const p2=n=>String(n).padStart(2,'0');
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`};
-let toastT;
-function toast(m,ms=2600){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toastT);if(ms)toastT=setTimeout(()=>t.hidden=true,ms)}
+const VER='2289632ba5';
+let toastT;const toastEl=$('#toast');
+/* 出力・設定の画面が開いているときは、その中に出さないと後ろに隠れる */
+function toast(m,ms=2600){const t=toastEl,d=$('#dlg');(d.open?d:document.body).append(t);t.textContent=m;t.hidden=false;clearTimeout(toastT);if(ms)toastT=setTimeout(()=>t.hidden=true,ms)}
 function fail(e,what){console.error(e);
   const q=e&&(e.name==='QuotaExceededError'||/quota/i.test(e.message||''));
   toast(what+(q?'：端末の空き容量が足りません。':'：'+(e&&e.message||e)),8000)}
+/* エクセルで扱える日付だけを通す */
+const isDate=s=>/^\d{4}-\d{2}-\d{2}$/.test(s||'')&&s>='1901-01-01';
 function fmtDate(s){
+  if(!isDate(s))return '';
   const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s||'');if(!m)return '';
   const [y,mo,d]=[+m[1],+m[2],+m[3]];
   if(cfg.dateFmt==='slash')return `${y}/${p2(mo)}/${p2(d)}`;
@@ -117,14 +122,17 @@ let dbp;
 function db(){return dbp||=new Promise((ok,ng)=>{
   const r=indexedDB.open('shashin-daicho',1);
   r.onupgradeneeded=()=>{r.result.createObjectStore('ledgers',{keyPath:'id'});r.result.createObjectStore('photos',{keyPath:'id'}).createIndex('lid','lid')};
-  r.onsuccess=()=>ok(r.result);r.onerror=()=>{dbp=null;ng(r.error)};
+  r.onsuccess=()=>{r.result.onclose=()=>{dbp=null};ok(r.result)};r.onerror=()=>{dbp=null;ng(r.error)};
 })}
-async function tx(stores,mode,fn){
-  const d=await db();
-  return new Promise((ok,ng)=>{const t=d.transaction(stores,mode);let out;
-    const r=fn(t);if(r)r.onsuccess=()=>{out=r.result};
-    t.oncomplete=()=>ok(out);t.onerror=()=>ng(t.error);t.onabort=()=>ng(t.error||new Error('保存を中断しました'))});
+/* iPhone はカメラから戻ったときなどに保存領域との接続が切れることがある。切れていたら1回だけつなぎ直す */
+async function withDb(fn){
+  try{return await fn(await db())}
+  catch(e){if(!e||!(['InvalidStateError','UnknownError'].includes(e.name)||/connection/i.test(e.message||'')))throw e;
+    dbp=null;return fn(await db())}
 }
+const tx=(stores,mode,fn)=>withDb(d=>new Promise((ok,ng)=>{const t=d.transaction(stores,mode);let out;
+    const r=fn(t);if(r)r.onsuccess=()=>{out=r.result};
+    t.oncomplete=()=>ok(out);t.onerror=()=>ng(t.error);t.onabort=()=>ng(t.error||new Error('保存を中断しました'))}));
 const dbGet=(s,k)=>tx([s],'readonly',t=>t.objectStore(s).get(k));
 const dbAll=s=>tx([s],'readonly',t=>t.objectStore(s).getAll());
 const dbPut=(s,v)=>tx([s],'readwrite',t=>{t.objectStore(s).put(v)});
@@ -140,24 +148,32 @@ const newLedger=()=>({id:uid(),title:'',title2:'',date:today(),place:['','','','
 /* 個別の値がなければ共通の値を使う。作業後の場所・内容は、作業前の個別変更も引き継ぐ */
 function inherited(p,s,f){
   if(f==='cap')return s?cfg.capA:cfg.capB;
-  if(s===1&&f!=='date'&&p.slots[0][f]!==null)return p.slots[0][f];
+  if(s===1&&f!=='date'&&p.slots[0][f]!==null)return val(p,0,f);
   return L[f];
 }
-const val=(p,s,f)=>p.slots[s][f]??inherited(p,s,f);
-const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-let saveT,saving=Promise.resolve();
-function touch(){L.updated=Date.now();clearTimeout(saveT);saveT=setTimeout(flush,400)}
-function flush(){
-  clearTimeout(saveT);saveT=null;if(!L)return saving;
-  const snap=structuredClone(L);
-  return saving=saving.then(()=>dbPut('ledgers',snap)).catch(e=>fail(e,'保存できませんでした'));
+/* 撮影場所は4つの欄ごとに引き継ぐ（null の欄は共通のまま）。部屋だけ変えたページにも、学校名の訂正が届く */
+function val(p,s,f){const o=p.slots[s][f],h=inherited(p,s,f);return f==='place'&&o?h.map((x,i)=>o[i]??x):o??h}
+let dirty=false,pumping=false,saving=Promise.resolve();
+/* 変更したらすぐ保存する。まとめて後で保存すると、直後にアプリを閉じたとき最後の入力が消える */
+function touch(){L.updated=Date.now();dirty=true;if(!pumping)pump()}
+async function pump(){pumping=true;try{while(dirty&&L)await flush()}finally{pumping=false}}
+/* strict=true のときは失敗を呼び出し元に知らせる（写真を消す前など、保存できたことを確かめたい所で使う） */
+function flush(strict){
+  dirty=false;if(!L)return saving;
+  const snap=structuredClone(L),p=saving.then(()=>dbPut('ledgers',snap));
+  saving=p.catch(()=>{});
+  return strict===true?p:p.catch(e=>fail(e,'保存できませんでした'));
 }
-addEventListener('pagehide',()=>{if(saveT)flush()});
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&saveT)flush()});
+/* 台帳を変えて保存する。保存できなければ元に戻し、写真も消さない */
+async function commit(change,undo){change();try{await flush(true)}catch(e){undo();throw e}}
+$('#dlg').addEventListener('close',()=>document.body.append(toastEl));
+$('#dlg').addEventListener('cancel',e=>{if(busy)e.preventDefault()});
+addEventListener('pagehide',()=>{if(dirty)flush()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty)flush()});
 
 /* ===== 画面：一覧 ===== */
 async function home(){
-  if(L)await flush();
+  if(L)await flush(true);
   L=null;clip=null;freeUrls();
   const list=(await dbAll('ledgers')).sort((a,b)=>b.updated-a.updated);
   $('#app').innerHTML=`<header><h1>写真台帳</h1><button data-a="cfg">設定</button></header>
@@ -182,18 +198,18 @@ async function open(id){
 function freeUrls(){urls.forEach(u=>URL.revokeObjectURL(u));urls.clear()}
 async function loadUrls(){
   freeUrls();
-  const d=await db();
-  await new Promise((ok,ng)=>{const r=d.transaction('photos').objectStore('photos').index('lid').openCursor(IDBKeyRange.only(L.id));
-    r.onsuccess=()=>{const c=r.result;if(!c)return ok();urls.set(c.value.id,URL.createObjectURL(new Blob([c.value.thumb],{type:'image/jpeg'})));c.continue()};r.onerror=()=>ng(r.error)});
+  await withDb(d=>new Promise((ok,ng)=>{const r=d.transaction('photos').objectStore('photos').index('lid').openCursor(IDBKeyRange.only(L.id));
+    r.onsuccess=()=>{const c=r.result;if(!c)return ok();urls.set(c.value.id,URL.createObjectURL(new Blob([c.value.thumb],{type:'image/jpeg'})));c.continue()};r.onerror=()=>ng(r.error)}));
 }
 async function editor(){
+  bc?.postMessage(L.id);
   await loadUrls();
   $('#app').innerHTML=`<header><button data-a="home" aria-label="一覧へ戻る">一覧</button><h1 id="ttl"></h1><button data-a="cfg">設定</button><button data-a="out">出力</button></header>
   <main>
     <details class="card" ${L.title?'':'open'}><summary>共通の内容（全ページに入ります）</summary>
       <div class="fld"><label for="c-title">${esc(cfg.labels[0])}</label><input id="c-title" data-c="title" value="${esc(L.title)}" autocomplete="off">
         <input data-c="title2" value="${esc(L.title2)}" aria-label="${esc(cfg.labels[0])} 2行目" placeholder="2行目（長いときだけ）" autocomplete="off" style="margin-top:6px"></div>
-      <div class="fld"><label for="c-date">${esc(cfg.labels[1])}</label><input id="c-date" type="date" data-c="date" value="${esc(L.date)}"></div>
+      <div class="fld"><label for="c-date">${esc(cfg.labels[1])}</label><input id="c-date" type="date" min="1901-01-01" max="9999-12-31" data-c="date" value="${esc(L.date)}"></div>
       <div class="fld"><div class="fh"><span class="lb">${esc(cfg.labels[2])}</span>${cp('place','common')}</div><div class="g2">${L.place.map((v,i)=>`<input data-c="place" data-i="${i}" value="${esc(v)}" placeholder="${esc(cfg.places[i])}" aria-label="${esc(cfg.places[i])}" autocomplete="off">`).join('')}</div></div>
       <div class="fld"><div class="fh"><span class="lb">${esc(cfg.labels[3])}</span>${cp('work','common')}</div><textarea data-c="work" rows="4" aria-label="${esc(cfg.labels[3])}">${esc(L.work)}</textarea><div class="warn" data-lw hidden></div></div>
       <p class="note">ここを変えると、個別に変えていない所がすべて変わります。</p>
@@ -206,7 +222,7 @@ async function editor(){
     <div id="clip" hidden><span class="grow"></span><button class="sm" data-a="unclip">解除</button></div>
     <div class="row"><button class="pri grow" data-a="shoot" id="shoot"></button><button data-a="album" style="min-height:54px">アルバム</button></div>
     <div class="row" style="margin-top:6px"><label for="mode" style="margin:0">撮る順番</label><select id="mode" class="grow">
-      <option value="pair">作業前 → 作業後 → 次のページ</option><option value="before">作業前だけを続けて撮る</option><option value="after">作業後だけを続けて撮る</option></select></div>
+      <option value="pair">${esc(cfg.capB)} → ${esc(cfg.capA)} → 次のページ</option><option value="before">${esc(cfg.capB)}だけを続けて撮る</option><option value="after">${esc(cfg.capA)}だけを続けて撮る</option></select></div>
   </div></div>`;
   $('#mode').value=L.mode||'pair';
   drawPages();scrollTo(0,0);
@@ -226,7 +242,7 @@ function slotHtml(p,i,s,j){
     ${s.photo?`<img class="ph" loading="lazy" alt="${n}の写真" src="${urls.get(s.photo)||''}">
       <div class="row" style="margin-top:6px"><button class="sm" data-a="shot" data-k="${k}">撮り直す</button><button class="sm" data-a="pick" data-k="${k}">選び直す</button>${j?'':`<button class="sm" data-a="swap">上下入替</button>`}<button class="sm red" data-a="delph" data-k="${k}">写真を削除</button></div>`
     :`<button class="ph" data-a="shot" data-k="${k}">ここに撮影</button><div class="row" style="margin-top:6px"><button class="sm" data-a="pick" data-k="${k}">アルバムから選ぶ</button>${j?'':`<button class="sm" data-a="swap">上下入替</button>`}</div>`}
-    <div class="fld"><div class="fh"><span class="lb">${esc(cfg.labels[1])}<span class="tag" data-t="date" data-k="${k}"></span></span><button class="sm" data-a="reset" data-f="date" data-k="${k}">戻す</button></div><input type="date" data-v="date" data-k="${k}" aria-label="${n}${esc(cfg.labels[1])}"></div>
+    <div class="fld"><div class="fh"><span class="lb">${esc(cfg.labels[1])}<span class="tag" data-t="date" data-k="${k}"></span></span><button class="sm" data-a="reset" data-f="date" data-k="${k}">戻す</button></div><input type="date" min="1901-01-01" max="9999-12-31" data-v="date" data-k="${k}" aria-label="${n}${esc(cfg.labels[1])}"></div>
     <div class="fld"><div class="fh"><span class="lb">${esc(cfg.labels[2])}<span class="tag" data-t="place" data-k="${k}"></span></span></div><div class="g2">${[0,1,2,3].map(q=>`<input data-v="place" data-i="${q}" data-k="${k}" placeholder="${esc(cfg.places[q])}" aria-label="${n}${esc(cfg.places[q])}" autocomplete="off">`).join('')}</div>
       <div class="row" style="margin-top:6px">${cp('place',k)}<button class="sm" data-a="reset" data-f="place" data-k="${k}">戻す</button></div></div>
     <div class="fld"><div class="fh"><span class="lb">${esc(cfg.labels[3])}<span class="tag" data-t="work" data-k="${k}"></span></span></div><textarea rows="4" data-v="work" data-k="${k}" aria-label="${n}${esc(cfg.labels[3])}"></textarea><div class="warn" data-lw hidden></div>
@@ -260,7 +276,7 @@ function nextTarget(){
 
 /* ===== 写真の取り込み ===== */
 let target=null,busy=false;
-function pick(input,t){if(busy)return toast('写真を取り込み中です。');target=t;input.value='';input.click()}
+function pick(input,t){if(busy)return toast('処理中です。少しお待ちください。');target=t;input.value='';input.click()}
 $('#cam').onchange=e=>take([...e.target.files]);
 $('#alb').onchange=e=>take([...e.target.files]);
 async function take(files){
@@ -271,23 +287,26 @@ async function take(files){
       const ts=await Promise.all(files.map(f=>exifTime(f).catch(()=>'')));
       if(ts.every(Boolean))files=files.map((f,i)=>[ts[i],i,f]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:a[1]-b[1]).map(x=>x[2]);
     }
+    const L0=L;
     for(const f of files){
+      if(L!==L0)return;
       toast(`写真を取り込み中… ${done+1}/${files.length}`,0);
       let ph;try{ph=await shrink(f)}catch(e){console.error(e);bad.push(f.name);continue}
       const t=(done===0&&target)||nextTarget();
       const rec={id:uid(),lid:L.id,...ph};
       await dbPut('photos',rec);
-      while(L.pages.length<=t.i)L.pages.push(newPage());
-      const s=L.pages[t.i].slots[t.j],old=s.photo;
-      s.photo=rec.id;urls.set(rec.id,URL.createObjectURL(new Blob([rec.thumb],{type:'image/jpeg'})));
-      L.updated=Date.now();await flush();
+      const n0=L.pages.length;while(L.pages.length<=t.i)L.pages.push(newPage());
+      const s=L.pages[t.i].slots[t.j],old=s.photo;L.updated=Date.now();
+      try{await commit(()=>{s.photo=rec.id},()=>{s.photo=old;L.pages.length=n0})}
+      catch(e){await dbDel('photos',rec.id).catch(()=>{});throw e}
+      urls.set(rec.id,URL.createObjectURL(new Blob([rec.thumb],{type:'image/jpeg'})));
       if(old)await dropPhoto(old);
       last=t;done++;
     }
     if(last){drawPages();$('#p-'+L.pages[last.i].id+` [data-s="${last.j}"]`).scrollIntoView({block:'center'})}
     if(bad.length)toast(`${bad.length}枚は読み込めない形式でした：${bad.join('、')}`,8000);
     else toast(files.length>1?`${done}枚を台帳に入れました。`:`${last.i+1}ページに入れました。`);
-  }catch(e){drawPages();fail(e,'写真を保存できませんでした')}
+  }catch(e){if(L){drawPages();fail(e,'写真を保存できませんでした')}}
   finally{busy=false;target=null}
 }
 async function dropPhoto(id){const u=urls.get(id);if(u)URL.revokeObjectURL(u);urls.delete(id);await dbDel('photos',id)}
@@ -326,27 +345,40 @@ async function exifTime(f){
   return '';
 }
 
+/* ===== 同じ台帳を2つの画面で開いたとき ===== */
+/* 古い内容で上書きして写真が消えるのを防ぐため、後から開いたほうだけを残す */
+const bc='BroadcastChannel' in window?new BroadcastChannel('shashin-daicho'):null;
+if(bc)bc.onmessage=async e=>{if(!L||L.id!==e.data)return;
+  dirty=false;L=null;busy=false;if($('#dlg').open)$('#dlg').close();
+  await home();toast('この台帳は別の画面で開かれたため、こちらは閉じました。',8000)};
+
 /* ===== 操作 ===== */
 document.addEventListener('input',e=>{
   const el=e.target,d=el.dataset;if(!L)return;
   if(d.c){if(d.c==='place')L.place[+d.i]=el.value;else L[d.c]=el.value;touch();refresh()}
   else if(d.v){const {p,j,s}=at(d.k);let v=el.value;
-    if(d.v==='place'){v=[...val(p,j,'place')];v[+d.i]=el.value}
-    s[d.v]=same(v,inherited(p,j,d.v))?null:v;touch();refresh()}
+    const h=inherited(p,j,d.v);
+    if(d.v==='place'){const o=[...(s.place||[null,null,null,null])];o[+d.i]=v===h[+d.i]?null:v;s.place=o.every(x=>x===null)?null:o}
+    else s[d.v]=v===h?null:v;touch();refresh()}
 });
 document.addEventListener('change',e=>{if(e.target.id==='mode'&&L){L.mode=e.target.value;touch();refresh()}});
 document.addEventListener('focusout',e=>{if(L&&e.target.dataset?.v)setTimeout(()=>L&&$('#pages')&&refresh(),0)});
+let acting=false; // 二度押し防止
 document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-a]');if(!b)return;
-  if(busy)return toast('写真を取り込み中です。少しお待ちください。');
+  if(busy)return toast('処理中です。少しお待ちください。');
+  if(acting)return;
   const {a,k,f,id}=b.dataset,pi=+(b.closest('[data-p]')?.dataset.p??-1);
+  // iPhone はボタンを押しても入力中の欄から抜けないため、先に抜けて新しい値を表示できるようにする
+  if(document.activeElement?.dataset?.v||document.activeElement?.dataset?.c)document.activeElement.blur();
+  acting=a!=='share';
   try{switch(a){
-    case 'new':L=newLedger();await flush();await editor();break;
+    case 'new':{const l=newLedger();await dbPut('ledgers',l);L=l;await editor();break}
     case 'open':await open(id);break;
     case 'home':await home();break;
     case 'dell':{const l=await dbGet('ledgers',id);if(!l||!confirm(`「${l.title||'工事件名なし'}」を写真ごと削除します。元に戻せません。よろしいですか？`))return;
       await tx(['ledgers','photos'],'readwrite',t=>{t.objectStore('ledgers').delete(id);const r=t.objectStore('photos').index('lid').openCursor(IDBKeyRange.only(id));r.onsuccess=()=>{const c=r.result;if(c){c.delete();c.continue()}}});
-      await home();break}
+      bc?.postMessage(id);await home();break}
     case 'imp':$('#imp').value='';$('#imp').click();break;
     case 'cfg':settings();break;
     case 'out':output();break;
@@ -363,21 +395,23 @@ document.addEventListener('click',async e=>{
     case 'addp':L.pages.push(newPage());touch();drawPages();$('#pages').lastElementChild.scrollIntoView();break;
     case 'up':case 'down':{const q=pi+(a==='up'?-1:1);[L.pages[pi],L.pages[q]]=[L.pages[q],L.pages[pi]];touch();drawPages();$('#p-'+L.pages[q].id).scrollIntoView();break}
     case 'delp':{const p=L.pages[pi];if(!confirm(`${pi+1}ページを写真ごと削除します。元に戻せません。よろしいですか？`))return;
-      L.pages.splice(pi,1);if(!L.pages.length)L.pages.push(newPage());await flush();for(const s of p.slots)if(s.photo)await dropPhoto(s.photo);drawPages();break}
+      const old=L.pages.slice(); // 画面のページ番号とデータがずれないよう、変えたらすぐ描き直す
+      await commit(()=>{L.pages.splice(pi,1);if(!L.pages.length)L.pages.push(newPage());drawPages()},()=>{L.pages=old;drawPages()});for(const s of p.slots)if(s.photo)await dropPhoto(s.photo);break}
     case 'swap':{const [x,y]=L.pages[pi].slots;[x.photo,y.photo]=[y.photo,x.photo];touch();drawPages();break}
-    case 'delph':{const {s}=at(k);if(!confirm('この写真を削除します。元に戻せません。よろしいですか？'))return;const o=s.photo;s.photo=null;await flush();await dropPhoto(o);drawPages();break}
+    case 'delph':{const {s}=at(k);if(!confirm('この写真を削除します。元に戻せません。よろしいですか？'))return;const o=s.photo;await commit(()=>{s.photo=null;drawPages()},()=>{s.photo=o;drawPages()});await dropPhoto(o);break}
     case 'mk':await make(b.dataset.t);break;
     case 'save':download(ready);break;
     case 'share':try{await navigator.share({files:[ready]})}catch(x){if(x.name!=='AbortError')throw x}break;
     case 'cfgsave':saveSettings();break;
     case 'cfgreset':cfg=structuredClone(DEFAULTS);saveCfg();$('#dlg').close();if(L)await editor();else await home();toast('設定を初期値に戻しました。');break;
   }}catch(x){fail(x,'処理できませんでした')}
+  finally{if(a!=='share')acting=false}
 });
 
 /* ===== 設定 ===== */
 function settings(){
   const o=(v,t,c)=>`<option value="${v}" ${String(v)===String(c)?'selected':''}>${t}</option>`;
-  $('#dlg').innerHTML=`<h2>設定</h2>
+  document.body.append(toastEl);$('#dlg').innerHTML=`<h2>設定</h2>
   <label for="s-size">写真の細かさ（これから入れる写真）</label><select id="s-size">${o(1200,'軽い（1200px）',cfg.size)}${o(1600,'標準（1600px）',cfg.size)}${o(2400,'高画質（2400px）',cfg.size)}</select>
   <div class="fld"><label for="s-fit">写真の入れ方</label><select id="s-fit">${o('contain','全体が見えるように入れる',cfg.fit)}${o('cover','枠いっぱいに入れる（はみ出しは切り取り）',cfg.fit)}</select></div>
   <div class="fld"><label for="s-dateFmt">日付の形</label><select id="s-dateFmt">${o('seireki','2026年1月5日',cfg.dateFmt)}${o('wareki','令和8年1月5日',cfg.dateFmt)}${o('slash','2026/01/05',cfg.dateFmt)}</select></div>
@@ -385,7 +419,7 @@ function settings(){
   <div class="fld"><span class="lb">項目名</span><div class="g2">${cfg.labels.map((v,i)=>`<input data-sl="${i}" value="${esc(v)}" aria-label="項目名${i+1}">`).join('')}</div></div>
   <div class="fld"><label for="s-sheet">エクセルのシート名</label><input id="s-sheet" value="${esc(cfg.sheet)}"></div>
   <div class="fld"><label for="s-file">ファイル名</label><input id="s-file" value="${esc(cfg.file)}"><p class="note">{件名} {場所} {日付} が台帳の内容に置き換わります。</p></div>
-  <div class="row" style="margin-top:16px"><button class="pri grow" data-a="cfgsave">保存</button><button data-a="close">やめる</button><button data-a="cfgreset">初期値に戻す</button></div>`;
+  <div class="row" style="margin-top:16px"><button class="pri grow" data-a="cfgsave">保存</button><button data-a="close">やめる</button><button data-a="cfgreset">初期値に戻す</button></div><p class="note">版：${VER}</p>`;
   $('#dlg').showModal();
 }
 async function saveSettings(){
@@ -398,10 +432,11 @@ async function saveSettings(){
 let ready=null;
 const outPages=()=>L.pages.filter(p=>p.slots.some(s=>s.photo));
 function output(){
-  ready=null;const ps=outPages(),miss=ps.flatMap(p=>p.slots).filter(s=>!s.photo).length,skip=L.pages.length-ps.length;
-  $('#dlg').innerHTML=`<h2>出力（${ps.length}ページ）</h2>
+  ready=null;const ps=outPages(),gone=L.pages.flatMap(p=>p.slots).filter(s=>s.photo&&!urls.has(s.photo)).length,miss=ps.flatMap(p=>p.slots).filter(s=>!s.photo).length,skip=L.pages.length-ps.length;
+  document.body.append(toastEl);$('#dlg').innerHTML=`<h2>出力（${ps.length}ページ）</h2>
   ${L.title?'':`<div class="warn">${esc(cfg.labels[0])}が空欄です。</div>`}
   ${miss?`<div class="warn">写真が入っていない枠が${miss}か所あります。空欄のまま出力します。</div>`:''}
+  ${gone?`<div class="warn">端末から写真が${gone}枚なくなっています。その枠は空欄で出力されます。</div>`:''}
   ${skip?`<p class="note">写真が1枚もない${skip}ページは出力しません。</p>`:''}
   <div id="mk" style="display:grid;gap:8px">
     <button class="pri" data-a="mk" data-t="pdf" ${ps.length?'':'disabled'}>PDFを作る</button>
@@ -417,15 +452,15 @@ function fileName(ext){
 }
 async function make(t){
   const rd=$('#rd');$$('#mk button').forEach(b=>b.disabled=true);rd.textContent='作成中です…';
-  await flush();await new Promise(r=>setTimeout(r,30));
+  busy=true;await flush();await new Promise(r=>setTimeout(r,30));
   const prog=(i,n)=>{rd.textContent=`作成中です… ${i}/${n}`};
   try{
     const [parts,mime]=t==='pdf'?[await makePdf(prog),'application/pdf']:t==='xlsx'?[await makeXlsx(prog),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']:[await makeBackup(prog),'application/zip'];
     ready=new File(parts,fileName(t),{type:mime});
     let sh=false;try{sh=!!navigator.canShare?.({files:[ready]})}catch(e){}
     rd.innerHTML=`<p><b>${esc(ready.name)}</b>（${(ready.size/1048576).toFixed(1)}MB）ができました。</p><div class="row"><button class="pri" data-a="save">この端末に保存</button>${sh?'<button data-a="share">共有（メールなどで送る）</button>':''}</div>`;
-  }catch(e){rd.textContent='';fail(e,'作成できませんでした')}
-  finally{$$('#mk button').forEach(b=>b.disabled=b.dataset.t!=='zip'&&!outPages().length)}
+  }catch(e){rd.innerHTML='<div class="warn">作成できませんでした。もう一度お試しください。</div>';fail(e,'作成できませんでした')}
+  finally{busy=false;$$('#mk button').forEach(b=>b.disabled=b.dataset.t!=='zip'&&!outPages().length)}
 }
 function download(f){const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
 function workLines(v){const a=String(v).replace(/\r/g,'').split('\n');return a.length<=WORK_LINES?a:[...a.slice(0,WORK_LINES-1),a.slice(WORK_LINES-1).filter(Boolean).join('　')]}
@@ -483,21 +518,22 @@ async function makeBackup(prog){
   return zip(files);
 }
 $('#imp').onchange=async e=>{
-  const f=e.target.files[0];if(!f)return;
+  const f=e.target.files[0];if(!f)return;busy=true;
   try{
     toast('読み込み中…',0);
     const m=await unzip(await f.arrayBuffer()),js=m.get('daicho.json');if(!js)throw new Error('写真台帳のデータではありません');
     const d=JSON.parse(new TextDecoder().decode(js));if(d.app!=='shashin-daicho')throw new Error('写真台帳のデータではありません');
     // 決まった項目だけを取り出し、必ず新しい台帳として追加する（既存の台帳は上書きしない）
     const S=v=>typeof v==='string'?v:'',P=v=>Array.isArray(v)?[0,1,2,3].map(i=>S(v[i])):null,N=v=>typeof v==='string'?v:null,o=d.ledger;
-    const l={...newLedger(),title:S(o.title),title2:S(o.title2),date:S(o.date),place:P(o.place)||['','','',''],work:S(o.work),mode:['pair','before','after'].includes(o.mode)?o.mode:'pair',pages:[]};
+    const l={...newLedger(),title:S(o.title),title2:S(o.title2),date:isDate(o.date)?o.date:'',place:P(o.place)||['','','',''],work:S(o.work),mode:['pair','before','after'].includes(o.mode)?o.mode:'pair',pages:[]};
     const recs=[];
-    for(const p of o.pages){const q=newPage();for(const j of [0,1]){const s=p.slots[j]||{},t=q.slots[j];t.date=N(s.date);t.place=P(s.place);t.work=N(s.work);t.cap=N(s.cap);
+    for(const p of o.pages){const q=newPage();for(const j of [0,1]){const s=p.slots[j]||{},t=q.slots[j];t.date=isDate(s.date)||s.date===''?s.date:null;t.place=Array.isArray(s.place)?[0,1,2,3].map(i=>N(s.place[i])):null;t.work=N(s.work);t.cap=N(s.cap);
       const i=s.photo&&d.photos[s.photo],b=i&&m.get(i.file);if(b){const im=await thumbOf(b);const id=uid();recs.push({id,lid:l.id,...im,buf:b});t.photo=id}}l.pages.push(q)}
     if(!l.pages.length)l.pages.push(newPage());
     await tx(['ledgers','photos'],'readwrite',t=>{recs.forEach(r=>t.objectStore('photos').put(r));t.objectStore('ledgers').put(l)});
     await home();toast(`「${l.title||'工事件名なし'}」を読み込みました。`);
   }catch(x){fail(x,'読み込めませんでした')}
+  finally{busy=false}
 };
 async function thumbOf(buf){
   const u=URL.createObjectURL(new Blob([buf],{type:'image/jpeg'}));
@@ -513,7 +549,7 @@ async function makeXlsx(prog){
   let rows='',merges=[],brk='',pics='',rels='',n=0;const media=[];
   for(const [pi,p] of ps.entries()){
     const o=pi*57,cell={};
-    for(const j of [0,1])for(const [r,c,t,,k] of texts(p,j))cell[r+'.'+c]=k==='date'?{n:serial(t)}:{s:si(t)};
+    for(const j of [0,1])for(const [r,c,t,,k] of texts(p,j))cell[r+'.'+c]=k==='date'?(isDate(t)?{n:serial(t)}:undefined):{s:si(t)};
     TPL.rows.forEach((st,i)=>{const r=o+i+1;
       rows+=`<row r="${r}" ht="15" customHeight="1">`+st.map((s,c)=>{const v=cell[(i+1)+'.'+c];if(s<0&&!v)return '';const a=`r="${'ABCDEF'[c]}${r}" s="${Math.max(s,0)}"`;return !v?`<c ${a}/>`:'n' in v?`<c ${a}><v>${v.n}</v></c>`:`<c ${a} t="s"><v>${v.s}</v></c>`}).join('')+'</row>'});
     merges.push(...TPL.merges.map(m=>m.replace(/\d+/g,x=>+x+o)));
@@ -524,7 +560,7 @@ async function makeXlsx(prog){
       pics+=`<xdr:oneCellAnchor><xdr:from><xdr:col>1</xdr:col><xdr:colOff>${E(q.x)}</xdr:colOff><xdr:row>${o+j*29+4}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="${E(q.w)}" cy="${E(q.h)}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${n+1}" name="写真 ${n}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId${n}"/>${cx||cy?`<a:srcRect l="${cx}" t="${cy}" r="${cx}" b="${cy}"/>`:''}<a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${E(q.w)}" cy="${E(q.h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`}
     prog(pi+1,ps.length);
   }
-  const sheet=(cfg.sheet.replace(/[\\/?*[\]:]/g,'').replace(/^'+|'+$/g,'').slice(0,31))||'写真台帳';
+  const sheet=(cfg.sheet.replace(/[\\/?*[\]:]/g,'').slice(0,31).replace(/^'+|'+$/g,''))||'写真台帳';
   const df={seireki:'yyyy"年"m"月"d"日"',wareki:'[$-411]ggge"年"m"月"d"日"',slash:'yyyy/mm/dd'}[cfg.dateFmt];
   const X=`xmlns="${NS}spreadsheetml/2006/main"`,OX='application/vnd.openxmlformats-officedocument.';
   const col=(a,b,w)=>`<col min="${a}" max="${b}" width="${w}" customWidth="1"/>`;
@@ -533,7 +569,7 @@ async function makeXlsx(prog){
     ['_rels/.rels',H+`<Relationships xmlns="${NS}package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
     ['xl/workbook.xml',H+`<workbook ${X} xmlns:r="${R}"><sheets><sheet name="${xe(sheet)}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">'${xe(sheet.replace(/'/g,"''"))}'!$A$1:$F$${ps.length*57}</definedName></definedNames></workbook>`],
     ['xl/_rels/workbook.xml.rels',H+`<Relationships xmlns="${NS}package/2006/relationships"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/styles" Target="styles.xml"/><Relationship Id="rId3" Type="${R}/sharedStrings" Target="sharedStrings.xml"/></Relationships>`],
-    ['xl/worksheets/sheet1.xml',H+`<worksheet ${X} xmlns:r="${R}"><sheetViews><sheetView view="pageBreakPreview" zoomScale="85" zoomScaleNormal="75" zoomScaleSheetLayoutView="85" workbookViewId="0"/></sheetViews><sheetFormatPr defaultColWidth="9" defaultRowHeight="15" customHeight="1"/><cols>${col(1,1,1.6640625)}${col(2,2,56)}${col(3,3,1.6640625)}${col(4,5,20.77734375)}${col(6,6,1.6640625)}</cols><sheetData>${rows}</sheetData><mergeCells count="${merges.length}">${merges.map(m=>`<mergeCell ref="${m}"/>`).join('')}</mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0" right="0" top="0.94488188976377963" bottom="0.78740157480314965" header="0" footer="0"/><pageSetup paperSize="9" scale="88" fitToHeight="0" orientation="portrait"/>${brk?`<rowBreaks count="${ps.length-1}" manualBreakCount="${ps.length-1}">${brk}</rowBreaks>`:''}<drawing r:id="rId1"/></worksheet>`],
+    ['xl/worksheets/sheet1.xml',H+`<worksheet ${X} xmlns:r="${R}"><sheetViews><sheetView view="pageBreakPreview" zoomScale="85" zoomScaleNormal="75" zoomScaleSheetLayoutView="85" workbookViewId="0"/></sheetViews><sheetFormatPr defaultColWidth="9" defaultRowHeight="15" customHeight="1"/><cols>${col(1,1,1.6640625)}${col(2,2,56)}${col(3,3,1.6640625)}${col(4,5,20.77734375)}${col(6,6,1.6640625)}</cols><sheetData>${rows}</sheetData><mergeCells count="${merges.length}">${merges.map(m=>`<mergeCell ref="${m}"/>`).join('')}</mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0" right="0" top="0.94488188976377963" bottom="0.78740157480314965" header="0" footer="0"/><pageSetup paperSize="9" scale="88" fitToHeight="0" orientation="portrait"/>${brk?`<rowBreaks count="${ps.length-1}" manualBreakCount="${ps.length-1}">${brk}</rowBreaks>`:''}<ignoredErrors><ignoredError sqref="A1:F${ps.length*57}" numberStoredAsText="1"/></ignoredErrors><drawing r:id="rId1"/></worksheet>`],
     ['xl/worksheets/_rels/sheet1.xml.rels',H+`<Relationships xmlns="${NS}package/2006/relationships"><Relationship Id="rId1" Type="${R}/drawing" Target="../drawings/drawing1.xml"/></Relationships>`],
     ['xl/styles.xml',H+`<styleSheet ${X}><numFmts count="1"><numFmt numFmtId="176" formatCode="${xe(df)}"/></numFmts>${TPL.fonts}<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>${TPL.borders}<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${TPL.xfs.length}">${TPL.xfs.join('')}</cellXfs><cellStyles count="1"><cellStyle name="標準" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
     ['xl/sharedStrings.xml',H+`<sst ${X} uniqueCount="${ss.size}">${[...ss.keys()].map(t=>`<si><t xml:space="preserve">${xe(t)}</t></si>`).join('')}</sst>`],
@@ -604,7 +640,8 @@ async function makePdf(prog){
 /* ===== 起動 ===== */
 if(location.protocol.startsWith('http')){const m=document.createElement('link');m.rel='manifest';m.href='manifest.webmanifest';document.head.append(m)}
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(e=>console.warn(e));
-home().catch(e=>fail(e,'起動できませんでした'));
+if(navigator.serviceWorker?.controller)navigator.serviceWorker.addEventListener('controllerchange',()=>toast('アプリが新しくなりました。次に開いたときから使えます。',6000));
+home().catch(e=>{$('#app').innerHTML='<main><div class="card warn">この端末では保存領域を使えないため、起動できませんでした。プライベートブラウズを使っているときは、通常の画面で開き直してください。</div></main>';fail(e,'起動できませんでした')});
 </script>
 </body>
 </html>
