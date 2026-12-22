@@ -83,6 +83,9 @@ const DEFAULTS={
   size:1600, quality:0.85, fit:'contain', dateFmt:'seireki',
   capB:'作業前', capA:'作業後', sheet:'写真台帳', file:'{件名}_写真台帳_{日付}',
   labels:['工事件名','撮影日','撮影場所','作業内容'],
+  mailSubj:'{件名}　写真台帳', mailBody:'写真台帳（PDF・エクセル）をお送りします。',
+  photoName:'{建屋}_{部屋}_{見出し}', // 写真のファイル名
+  split:'', // シート分け：''=分けない 0=施設名 1=棟・階 1a=棟だけ 2=部屋 3=位置
   places:['施設名（例：〇〇高等学校）','棟・階（例：1号棟　1階）','部屋（例：EPS）','位置（例：天井）']
 };
 const WORK_LINES=6;
@@ -99,7 +102,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,9);
 const p2=n=>String(n).padStart(2,'0');
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`};
-const VER='2289632ba5';
+const VER='324d919387';
 let toastT;const toastEl=$('#toast');
 /* 出力・設定の画面が開いているときは、その中に出さないと後ろに隠れる */
 function toast(m,ms=2600){const t=toastEl,d=$('#dlg');(d.open?d:document.body).append(t);t.textContent=m;t.hidden=false;clearTimeout(toastT);if(ms)toastT=setTimeout(()=>t.hidden=true,ms)}
@@ -144,7 +147,7 @@ let clip=null;       // コピー中の内容 {f:'place'|'work', v}
 let urls=new Map();  // 写真のサムネイル表示用
 const newSlot=()=>({photo:null,date:null,place:null,work:null,cap:null});
 const newPage=()=>({id:uid(),slots:[newSlot(),newSlot()]});
-const newLedger=()=>({id:uid(),title:'',title2:'',date:today(),place:['','','',''],work:'',mode:'pair',pages:[newPage()],created:Date.now(),updated:Date.now()});
+const newLedger=()=>({id:uid(),title:'',title2:'',date:today(),place:['','','',''],work:'',mode:'pair',split:cfg.split||'',cur:null,pages:[newPage()],created:Date.now(),updated:Date.now()});
 /* 個別の値がなければ共通の値を使う。作業後の場所・内容は、作業前の個別変更も引き継ぐ */
 function inherited(p,s,f){
   if(f==='cap')return s?cfg.capA:cfg.capB;
@@ -153,6 +156,41 @@ function inherited(p,s,f){
 }
 /* 撮影場所は4つの欄ごとに引き継ぐ（null の欄は共通のまま）。部屋だけ変えたページにも、学校名の訂正が届く */
 function val(p,s,f){const o=p.slots[s][f],h=inherited(p,s,f);return f==='place'&&o?h.map((x,i)=>o[i]??x):o??h}
+/* ===== シート分け（撮影場所の文言ごと。ページの上段の文言で決まる） ===== */
+const SPLITS=['','0','1','1a','2','3'];
+const splitAt=()=>parseInt(L.split,10);           // 分ける欄の番号（分けないときは NaN）
+const placeName=i=>cfg.places[i].replace(/（.*$/,'');
+const splitName=v=>v===''?'分けない':v==='1a'?'棟だけ（階は分けない）':placeName(+v);
+/* 文言からシート名を決める。「棟だけ」は、空白より前を取り、最後の「1階」なども外す */
+const oneLine=s=>String(s||'').trim().replace(/\s+/g,' ');
+const bldg=text=>{const s=oneLine(text).split(' ')[0];return s.replace(/(?:地下)?[0-9０-９一二三四五六七八九十]+階.*$/,'')||s};
+const sheetOf=text=>L.split==='1a'?bldg(text):oneLine(text);
+const sheetName=p=>L.split===''?'':sheetOf(val(p,0,'place')[splitAt()]);
+const norm=s=>s.normalize('NFKC').toLowerCase();  // 全角・半角の違いだけなら同じシートにする
+function sheets(ps=L.pages){
+  const m=new Map();for(const p of ps){const n=sheetName(p),k=norm(n);if(!m.has(k))m.set(k,{k,name:n,pages:[]});m.get(k).pages.push(p)}
+  return [...m.values()];
+}
+const curPage=()=>L.pages.find(p=>p.id===L.cur)||L.pages[0];
+const curKey=()=>norm(sheetName(curPage()));
+const sheetLabel=n=>n||'（文言なし）';
+function pageLabel(p,no){
+  const k=norm(sheetName(p)),n=no||L.pages.filter(x=>norm(sheetName(x))===k).indexOf(p)+1;
+  return (L.split===''?'':sheetLabel(sheetName(p))+' ')+n+'ページ';
+}
+/* 今のシートに入るページを作る。分ける欄の文言は、そのシートの最後のページと同じにする */
+function newPageHere(){
+  const q=newPage();if(L.split==='')return q;
+  const k=curKey(),i=splitAt(),v=val(L.pages.filter(p=>norm(sheetName(p))===k).at(-1),0,'place')[i];
+  if(v!==L.place[i]){q.slots[0].place=[null,null,null,null];q.slots[0].place[i]=v}
+  return q;
+}
+/* 同じシートのページを続けて並べる */
+function sortPages(){
+  if(L.split==='')return;
+  const a=sheets().flatMap(s=>s.pages);if(a.some((p,i)=>p!==L.pages[i])){L.pages=a;touch()}
+}
+
 let dirty=false,pumping=false,saving=Promise.resolve();
 /* 変更したらすぐ保存する。まとめて後で保存すると、直後にアプリを閉じたとき最後の入力が消える */
 function touch(){L.updated=Date.now();dirty=true;if(!pumping)pump()}
@@ -183,13 +221,14 @@ async function home(){
     ${list.map(l=>`<div class="card item"><div class="grow"><b>${esc(l.title||'（工事件名なし）')}</b>
       <span class="note">${esc(l.place.filter(Boolean).slice(0,2).join('　'))}　${l.pages.length}ページ・写真${l.pages.flatMap(p=>p.slots).filter(s=>s.photo).length}枚・${esc(fmtDate(l.date))}</span></div>
       <button data-a="open" data-id="${esc(l.id)}">開く</button><button class="red sm" data-a="dell" data-id="${esc(l.id)}">削除</button></div>`).join('')||'<p class="note">まだ写真台帳がありません。</p>'}
-    <button data-a="imp">スマホから渡されたデータ（zip）を読み込む</button>
-    <p class="note">写真と入力内容は、この端末の中だけに保存されます。ブラウザの履歴やサイトデータを消すと台帳も消えるため、作業が終わったら PDF・エクセル・受け渡しデータを PC に保存してください。</p>
+    <button data-a="imp">バックアップ（zip）を読み込む</button>
+    <p class="note">写真と入力内容は、この端末の中だけに保存されます。ブラウザの履歴やサイトデータを消すと台帳も消えるため、作業が終わったら PDF・エクセルをメールで送るか、PC に保存してください。</p>
   </main>`;
   scrollTo(0,0);
 }
 async function open(id){
   L=await dbGet('ledgers',id);if(!L)return home();
+  if(!SPLITS.includes(L.split))L.split=''; // シート分けができる前に作った台帳
   try{navigator.storage?.persist?.()}catch(e){}
   await editor();
 }
@@ -211,6 +250,7 @@ async function editor(){
         <input data-c="title2" value="${esc(L.title2)}" aria-label="${esc(cfg.labels[0])} 2行目" placeholder="2行目（長いときだけ）" autocomplete="off" style="margin-top:6px"></div>
       <div class="fld"><label for="c-date">${esc(cfg.labels[1])}</label><input id="c-date" type="date" min="1901-01-01" max="9999-12-31" data-c="date" value="${esc(L.date)}"></div>
       <div class="fld"><div class="fh"><span class="lb">${esc(cfg.labels[2])}</span>${cp('place','common')}</div><div class="g2">${L.place.map((v,i)=>`<input data-c="place" data-i="${i}" value="${esc(v)}" placeholder="${esc(cfg.places[i])}" aria-label="${esc(cfg.places[i])}" autocomplete="off">`).join('')}</div></div>
+      <div class="fld"><label for="split">エクセルのシート分け（${esc(cfg.labels[2])}のどの文言で分けるか）</label><select id="split">${SPLITS.map(v=>`<option value="${v}" ${v===L.split?'selected':''}>${esc(splitName(v))}</option>`).join('')}</select></div>
       <div class="fld"><div class="fh"><span class="lb">${esc(cfg.labels[3])}</span>${cp('work','common')}</div><textarea data-c="work" rows="4" aria-label="${esc(cfg.labels[3])}">${esc(L.work)}</textarea><div class="warn" data-lw hidden></div></div>
       <p class="note">ここを変えると、個別に変えていない所がすべて変わります。</p>
       <button class="sm" data-a="unify">個別の変更も消して、全ページを共通に戻す</button>
@@ -220,6 +260,7 @@ async function editor(){
   </main>
   <div id="bar"><div>
     <div id="clip" hidden><span class="grow"></span><button class="sm" data-a="unclip">解除</button></div>
+    <div class="row" id="shrow" style="margin-bottom:6px" hidden><label for="sheet" style="margin:0">シート</label><select id="sheet" class="grow"></select><button class="sm" data-a="newsheet">新しいシート</button></div>
     <div class="row"><button class="pri grow" data-a="shoot" id="shoot"></button><button data-a="album" style="min-height:54px">アルバム</button></div>
     <div class="row" style="margin-top:6px"><label for="mode" style="margin:0">撮る順番</label><select id="mode" class="grow">
       <option value="pair">${esc(cfg.capB)} → ${esc(cfg.capA)} → 次のページ</option><option value="before">${esc(cfg.capB)}だけを続けて撮る</option><option value="after">${esc(cfg.capA)}だけを続けて撮る</option></select></div>
@@ -229,14 +270,15 @@ async function editor(){
 }
 const cp=(f,k)=>`<button class="sm" data-a="copy" data-f="${f}" data-k="${k}">コピー</button>${k==='common'?'':`<button class="sm" data-a="paste" data-f="${f}" data-k="${k}">ペースト</button>`}`;
 function drawPages(){
+  sortPages();
   $('#pages').innerHTML=L.pages.map((p,i)=>`<section class="card page" id="p-${p.id}" data-p="${i}">
-    <div class="row" style="margin-bottom:10px"><h2>${i+1}ページ</h2>
-      <button class="sm" data-a="up" ${i?'':'disabled'} aria-label="${i+1}ページを上へ">上へ</button><button class="sm" data-a="down" ${i<L.pages.length-1?'':'disabled'} aria-label="${i+1}ページを下へ">下へ</button><button class="sm red" data-a="delp" aria-label="${i+1}ページを削除">削除</button></div>
+    <div class="row" style="margin-bottom:10px"><h2 data-h>${esc(pageLabel(p))}</h2>
+      <button class="sm" data-a="up" aria-label="${esc(pageLabel(p))}を上へ">上へ</button><button class="sm" data-a="down" aria-label="${esc(pageLabel(p))}を下へ">下へ</button><button class="sm red" data-a="delp" aria-label="${esc(pageLabel(p))}を削除">削除</button></div>
     <div class="slots">${p.slots.map((s,j)=>slotHtml(p,i,s,j)).join('')}</div></section>`).join('');
   refresh();
 }
 function slotHtml(p,i,s,j){
-  const k=i+'.'+j,n=`${i+1}ページ ${j?'下段':'上段'} `;
+  const k=i+'.'+j,n=esc(`${pageLabel(p)} ${j?'下段':'上段'} `);
   return `<div class="slot" data-s="${j}">
     <input data-v="cap" data-k="${k}" aria-label="${n}写真の見出し" style="font-weight:700;margin-bottom:6px">
     ${s.photo?`<img class="ph" loading="lazy" alt="${n}の写真" src="${urls.get(s.photo)||''}">
@@ -262,15 +304,24 @@ function refresh(){
   $$('[data-lw]').forEach(w=>{const n=w.parentNode.querySelector('textarea').value.split('\n').length;w.hidden=n<=WORK_LINES;w.textContent=`台帳の欄は${WORK_LINES}行です。${WORK_LINES}行目以降は1行にまとめて印刷します。`});
   const c=$('#clip');c.hidden=!clip;
   if(clip)$('span',c).textContent=`コピー中（${cfg.labels[clip.f==='place'?2:3]}）：${(clip.f==='place'?clip.v.filter(Boolean).join(' '):clip.v.replace(/\n/g,' '))||'空欄'}`;
+  const g=sheets(),keys=L.pages.map(p=>norm(sheetName(p))),no=new Map();g.forEach(s=>s.pages.forEach((p,i)=>no.set(p,i+1)));
+  $$('#pages [data-h]').forEach((h,i)=>{h.textContent=pageLabel(L.pages[i],no.get(L.pages[i]))});
+  $$('#pages [data-a=up]').forEach((b,i)=>b.disabled=!i||keys[i-1]!==keys[i]);
+  $$('#pages [data-a=down]').forEach((b,i)=>b.disabled=keys[i+1]!==keys[i]);
+  $('#shrow').hidden=L.split==='';
+  const ck=curKey(),so=L.split===''?'':g.map(s=>`<option value="${esc(s.pages[0].id)}" ${s.k===ck?'selected':''}>${esc(sheetLabel(s.name))}（${s.pages.length}ページ）</option>`).join('');
+  if($('#sheet').dataset.o!==so){$('#sheet').innerHTML=so;$('#sheet').dataset.o=so}
   const t=nextTarget();
-  $('#shoot').textContent=`${t.i+1}ページ ${t.i<L.pages.length?val(L.pages[t.i],t.j,'cap'):(t.j?cfg.capA:cfg.capB)} を撮影`;
+  $('main').style.paddingBottom=$('#bar').offsetHeight+44+'px';
+  $('#shoot').textContent=`${t.i<L.pages.length?pageLabel(L.pages[t.i]):(L.split===''?'':sheetLabel(sheetName(curPage()))+' ')+(g.find(s=>s.k===ck).pages.length+1)+'ページ'} ${t.i<L.pages.length?val(L.pages[t.i],t.j,'cap'):(t.j?cfg.capA:cfg.capB)} を撮影`;
   $$('button.ph').forEach(b=>b.classList.toggle('next',b.dataset.k===t.i+'.'+t.j));
 }
-/* 次に写真が入る枠。空きがなければ新しいページになる */
+/* 次に写真が入る枠（今のシートの中）。空きがなければ新しいページになる */
 function nextTarget(){
   const js=L.mode==='before'?[0]:L.mode==='after'?[1]:[0,1];
-  if(L.mode==='after'){const i=L.pages.findIndex(p=>p.slots[0].photo&&!p.slots[1].photo);if(i>=0)return {i,j:1}}
-  for(let i=0;i<L.pages.length;i++)for(const j of js)if(!L.pages[i].slots[j].photo)return {i,j};
+  const k=curKey(),here=L.pages.map(p=>norm(sheetName(p))===k);
+  if(L.mode==='after'){const i=L.pages.findIndex((p,i)=>here[i]&&p.slots[0].photo&&!p.slots[1].photo);if(i>=0)return {i,j:1}}
+  for(let i=0;i<L.pages.length;i++)if(here[i])for(const j of js)if(!L.pages[i].slots[j].photo)return {i,j};
   return {i:L.pages.length,j:js[0]};
 }
 
@@ -295,17 +346,17 @@ async function take(files){
       const t=(done===0&&target)||nextTarget();
       const rec={id:uid(),lid:L.id,...ph};
       await dbPut('photos',rec);
-      const n0=L.pages.length;while(L.pages.length<=t.i)L.pages.push(newPage());
+      const n0=L.pages.length,cur0=L.cur;if(n0<=t.i)L.pages.push(newPageHere());
       const s=L.pages[t.i].slots[t.j],old=s.photo;L.updated=Date.now();
-      try{await commit(()=>{s.photo=rec.id},()=>{s.photo=old;L.pages.length=n0})}
+      try{await commit(()=>{s.photo=rec.id;L.cur=L.pages[t.i].id},()=>{s.photo=old;L.pages.length=n0;L.cur=cur0})}
       catch(e){await dbDel('photos',rec.id).catch(()=>{});throw e}
       urls.set(rec.id,URL.createObjectURL(new Blob([rec.thumb],{type:'image/jpeg'})));
       if(old)await dropPhoto(old);
-      last=t;done++;
+      last={p:L.pages[t.i],j:t.j};done++;
     }
-    if(last){drawPages();$('#p-'+L.pages[last.i].id+` [data-s="${last.j}"]`).scrollIntoView({block:'center'})}
+    if(last){drawPages();$('#p-'+last.p.id+` [data-s="${last.j}"]`).scrollIntoView({block:'center'})}
     if(bad.length)toast(`${bad.length}枚は読み込めない形式でした：${bad.join('、')}`,8000);
-    else toast(files.length>1?`${done}枚を台帳に入れました。`:`${last.i+1}ページに入れました。`);
+    else toast(files.length>1?`${done}枚を台帳に入れました。`:`${pageLabel(last.p)}に入れました。`);
   }catch(e){if(L){drawPages();fail(e,'写真を保存できませんでした')}}
   finally{busy=false;target=null}
 }
@@ -361,8 +412,36 @@ document.addEventListener('input',e=>{
     if(d.v==='place'){const o=[...(s.place||[null,null,null,null])];o[+d.i]=v===h[+d.i]?null:v;s.place=o.every(x=>x===null)?null:o}
     else s[d.v]=v===h?null:v;touch();refresh()}
 });
-document.addEventListener('change',e=>{if(e.target.id==='mode'&&L){L.mode=e.target.value;touch();refresh()}});
+document.addEventListener('change',e=>{
+  const id=e.target.id,v=e.target.value;if(!L)return;
+  if(id==='mode'){L.mode=v;touch();refresh()}
+  else if(busy&&(id==='split'||id==='sheet')){toast('処理中です。少しお待ちください。');e.target.value=id==='split'?L.split:$('#sheet option[selected]').value}
+  else if(id==='split'){L.split=cfg.split=v;saveCfg();touch();drawPages()}
+  else if(id==='sheet'){L.cur=v;touch();refresh();gotoSheet()}
+});
+/* 今のシートの、次に写真が入る所（なければ最後のページ）を表示する */
+function gotoSheet(){const t=nextTarget(),k=curKey(),p=L.pages[t.i]||L.pages.filter(p=>norm(sheetName(p))===k).at(-1);$('#p-'+p.id).scrollIntoView()}
+function sheetDialog(){
+  const i=splitAt();document.body.append(toastEl);
+  $('#dlg').innerHTML=`<h2>新しいシート</h2><label for="ns">${esc(placeName(i))}に入れる文言</label><input id="ns" autocomplete="off" placeholder="${esc(cfg.places[i])}">
+  <p class="note">${L.split==='1a'?'「2号棟　1階」のように入れると、「2号棟」シートになります。':'この文言がシートの名前になります。'}これから撮る写真は、このシートに入ります。</p>
+  <div class="row" style="margin-top:12px"><button class="pri grow" data-a="addsheet">追加</button><button data-a="close">やめる</button></div>`;
+  $('#dlg').showModal();
+}
+function addSheet(){
+  const v=$('#ns').value.trim(),i=splitAt();if(!v)return toast('文言を入れてください。');
+  const k=norm(sheetOf(v)),old=L.pages.find(p=>norm(sheetName(p))===k);
+  if(old){L.cur=old.id;toast(`「${sheetName(old)}」シートはすでにあるので、切り替えました。`)}
+  else{
+    // 文言も写真もない最初のページは、そのまま使う
+    const c=curPage(),reuse=sheetName(c)===''&&!c.slots.some(s=>s.photo),p=reuse?c:newPage(),s=p.slots[0];
+    s.place=[...(s.place||[null,null,null,null])];s.place[i]=v;if(!reuse)L.pages.push(p);L.cur=p.id;toast(`「${sheetName(p)}」シートを追加しました。`);
+  }
+  touch();$('#dlg').close();drawPages();gotoSheet();
+}
+document.addEventListener('keydown',e=>{if(e.target.id==='ns'&&e.key==='Enter'&&!e.isComposing){e.preventDefault();$('[data-a=addsheet]').click()}});
 document.addEventListener('focusout',e=>{if(L&&e.target.dataset?.v)setTimeout(()=>L&&$('#pages')&&refresh(),0)});
+const moved=(p,b0)=>norm(sheetName(p))===norm(b0)?'':`このページは「${sheetLabel(sheetName(p))}」シートに移りました。`;
 let acting=false; // 二度押し防止
 document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-a]');if(!b)return;
@@ -371,7 +450,8 @@ document.addEventListener('click',async e=>{
   const {a,k,f,id}=b.dataset,pi=+(b.closest('[data-p]')?.dataset.p??-1);
   // iPhone はボタンを押しても入力中の欄から抜けないため、先に抜けて新しい値を表示できるようにする
   if(document.activeElement?.dataset?.v||document.activeElement?.dataset?.c)document.activeElement.blur();
-  acting=a!=='share';
+  const sharing=a==='share'||a==='sharemail'; // 共有画面は戻ってこないことがあるので、ほかの操作を止めない
+  acting=!sharing;
   try{switch(a){
     case 'new':{const l=newLedger();await dbPut('ledgers',l);L=l;await editor();break}
     case 'open':await open(id);break;
@@ -383,29 +463,34 @@ document.addEventListener('click',async e=>{
     case 'cfg':settings();break;
     case 'out':output();break;
     case 'close':$('#dlg').close();break;
+    case 'newsheet':sheetDialog();break;
+    case 'addsheet':addSheet();break;
     case 'shoot':pick($('#cam'),nextTarget());break;
     case 'album':$('#alb').multiple=true;pick($('#alb'),null);break;
     case 'shot':case 'pick':{const {i,j}=at(k);const inp=$(a==='shot'?'#cam':'#alb');inp.multiple=false;pick(inp,{i,j});break}
     case 'copy':clip={f,v:structuredClone(k==='common'?L[f]:val(at(k).p,at(k).j,f))};refresh();toast('コピーしました。入れたい所の「ペースト」を押してください。');break;
-    case 'paste':if(clip&&clip.f===f){at(k).s[f]=structuredClone(clip.v);touch();refresh();toast('ペーストしました。')}break;
+    case 'paste':if(clip&&clip.f===f){const {p,s}=at(k),b0=sheetName(p);s[f]=structuredClone(clip.v);touch();refresh();toast('ペーストしました。'+moved(p,b0))}break;
     case 'unclip':clip=null;refresh();break;
-    case 'reset':at(k).s[f]=null;touch();refresh();break;
-    case 'unify':if(confirm('撮影日・撮影場所・作業内容の個別の変更をすべて消し、全ページを共通の内容に戻します。よろしいですか？')){
-      L.pages.forEach(p=>p.slots.forEach(s=>{s.date=s.place=s.work=null}));touch();refresh();toast('全ページを共通の内容に戻しました。')}break;
-    case 'addp':L.pages.push(newPage());touch();drawPages();$('#pages').lastElementChild.scrollIntoView();break;
+    case 'reset':{const {p,s}=at(k),b0=sheetName(p);s[f]=null;touch();refresh();if(moved(p,b0))toast(moved(p,b0));break}
+    case 'unify':if(confirm('撮影日・撮影場所・作業内容の個別の変更をすべて消し、全ページを共通の内容に戻します。'+(L.split===''?'':'シート分けの文言は残します。')+'よろしいですか？')){
+      L.pages.forEach(p=>{const i=splitAt(),v=L.split===''?null:p.slots[0].place?.[i]??null;p.slots.forEach(s=>{s.date=s.place=s.work=null});if(v!==null){p.slots[0].place=[null,null,null,null];p.slots[0].place[i]=v}});touch();refresh();toast('全ページを共通の内容に戻しました。')}break;
+    case 'addp':{const p=newPageHere();L.pages.push(p);touch();drawPages();$('#p-'+p.id).scrollIntoView();break}
     case 'up':case 'down':{const q=pi+(a==='up'?-1:1);[L.pages[pi],L.pages[q]]=[L.pages[q],L.pages[pi]];touch();drawPages();$('#p-'+L.pages[q].id).scrollIntoView();break}
-    case 'delp':{const p=L.pages[pi];if(!confirm(`${pi+1}ページを写真ごと削除します。元に戻せません。よろしいですか？`))return;
-      const old=L.pages.slice(); // 画面のページ番号とデータがずれないよう、変えたらすぐ描き直す
-      await commit(()=>{L.pages.splice(pi,1);if(!L.pages.length)L.pages.push(newPage());drawPages()},()=>{L.pages=old;drawPages()});for(const s of p.slots)if(s.photo)await dropPhoto(s.photo);break}
+    case 'delp':{const p=L.pages[pi];if(!confirm(`${pageLabel(p)}を写真ごと削除します。元に戻せません。よろしいですか？`))return;
+      const old=L.pages.slice(),cur0=L.cur,k0=norm(sheetName(p)); // 画面のページ番号とデータがずれないよう、変えたらすぐ描き直す
+      await commit(()=>{L.pages.splice(pi,1);if(!L.pages.length)L.pages.push(newPage());if(cur0===p.id)L.cur=(L.pages.find(x=>norm(sheetName(x))===k0)||L.pages[0]).id;drawPages()},()=>{L.pages=old;L.cur=cur0;drawPages()});for(const s of p.slots)if(s.photo)await dropPhoto(s.photo);break}
     case 'swap':{const [x,y]=L.pages[pi].slots;[x.photo,y.photo]=[y.photo,x.photo];touch();drawPages();break}
     case 'delph':{const {s}=at(k);if(!confirm('この写真を削除します。元に戻せません。よろしいですか？'))return;const o=s.photo;await commit(()=>{s.photo=null;drawPages()},()=>{s.photo=o;drawPages()});await dropPhoto(o);break}
     case 'mk':await make(b.dataset.t);break;
     case 'save':download(ready);break;
+    case 'savemail':download(mail.files[+b.dataset.n]);break;
+    case 'openmail':location.href=`mailto:?subject=${encodeURIComponent(mail.subj)}&body=${encodeURIComponent(mail.body.replace(/\r?\n/g,'\r\n'))}`;break;
+    case 'sharemail':try{await navigator.share({files:mail.files,title:mail.subj,text:mail.body})}catch(x){if(x.name!=='AbortError')throw x}break;
     case 'share':try{await navigator.share({files:[ready]})}catch(x){if(x.name!=='AbortError')throw x}break;
     case 'cfgsave':saveSettings();break;
     case 'cfgreset':cfg=structuredClone(DEFAULTS);saveCfg();$('#dlg').close();if(L)await editor();else await home();toast('設定を初期値に戻しました。');break;
   }}catch(x){fail(x,'処理できませんでした')}
-  finally{if(a!=='share')acting=false}
+  finally{if(!sharing)acting=false}
 });
 
 /* ===== 設定 ===== */
@@ -419,48 +504,84 @@ function settings(){
   <div class="fld"><span class="lb">項目名</span><div class="g2">${cfg.labels.map((v,i)=>`<input data-sl="${i}" value="${esc(v)}" aria-label="項目名${i+1}">`).join('')}</div></div>
   <div class="fld"><label for="s-sheet">エクセルのシート名</label><input id="s-sheet" value="${esc(cfg.sheet)}"></div>
   <div class="fld"><label for="s-file">ファイル名</label><input id="s-file" value="${esc(cfg.file)}"><p class="note">{件名} {場所} {日付} が台帳の内容に置き換わります。</p></div>
+  <div class="fld"><label for="s-photoName">写真のファイル名（まとめて保存するとき）</label><input id="s-photoName" value="${esc(cfg.photoName)}"><p class="note">{建屋} {部屋} {位置} {施設} {見出し} {日付} が使えます。同じ名前になる写真には _2、_3 が付きます。</p></div>
+  <div class="fld"><label for="s-mailSubj">メールの件名</label><input id="s-mailSubj" value="${esc(cfg.mailSubj)}"></div>
+  <div class="fld"><label for="s-mailBody">メールの本文</label><textarea id="s-mailBody" rows="3">${esc(cfg.mailBody)}</textarea></div>
   <div class="row" style="margin-top:16px"><button class="pri grow" data-a="cfgsave">保存</button><button data-a="close">やめる</button><button data-a="cfgreset">初期値に戻す</button></div><p class="note">版：${VER}</p>`;
   $('#dlg').showModal();
 }
 async function saveSettings(){
-  for(const k of ['size','fit','dateFmt','capB','capA','sheet','file'])cfg[k]=$('#s-'+k).value.trim()||DEFAULTS[k];
+  for(const k of ['size','fit','dateFmt','capB','capA','sheet','file','photoName','mailSubj','mailBody'])cfg[k]=$('#s-'+k).value.trim()||DEFAULTS[k];
   cfg.size=+cfg.size;$$('[data-sl]').forEach(x=>cfg.labels[+x.dataset.sl]=x.value.trim()||DEFAULTS.labels[+x.dataset.sl]);
   saveCfg();$('#dlg').close();if(L){await flush();await editor()}else await home();toast('設定を保存しました。');
 }
 
 /* ===== 出力 ===== */
-let ready=null;
-const outPages=()=>L.pages.filter(p=>p.slots.some(s=>s.photo));
+let ready=null,mail=null,light=false; // light=true のときは、メール用に写真を軽くして作る
+const outPages=()=>sheets(L.pages.filter(p=>p.slots.some(s=>s.photo))).flatMap(s=>s.pages);
 function output(){
-  ready=null;const ps=outPages(),gone=L.pages.flatMap(p=>p.slots).filter(s=>s.photo&&!urls.has(s.photo)).length,miss=ps.flatMap(p=>p.slots).filter(s=>!s.photo).length,skip=L.pages.length-ps.length;
+  ready=mail=null;const ps=outPages(),diff=L.split===''?[]:ps.filter(p=>p.slots[1].photo&&norm(sheetOf(val(p,1,'place')[splitAt()]))!==norm(sheetName(p))),gone=L.pages.flatMap(p=>p.slots).filter(s=>s.photo&&!urls.has(s.photo)).length,miss=ps.flatMap(p=>p.slots).filter(s=>!s.photo).length,skip=L.pages.length-ps.length;
   document.body.append(toastEl);$('#dlg').innerHTML=`<h2>出力（${ps.length}ページ）</h2>
   ${L.title?'':`<div class="warn">${esc(cfg.labels[0])}が空欄です。</div>`}
   ${miss?`<div class="warn">写真が入っていない枠が${miss}か所あります。空欄のまま出力します。</div>`:''}
+  ${L.split===''||!ps.length?'':`<p class="note">エクセルは「${esc(splitName(L.split))}」で${sheets(ps).length}シートに分かれます：${sheets(ps).map(s=>`${esc(sheetLabel(s.name))}（${s.pages.length}ページ）`).join('、')}</p>`}
+  ${diff.length?`<div class="warn">上段と下段でシート分けの文言が違うページがあります（${diff.map(p=>esc(pageLabel(p))).join('、')}）。上段の文言のシートに入ります。</div>`:''}
   ${gone?`<div class="warn">端末から写真が${gone}枚なくなっています。その枠は空欄で出力されます。</div>`:''}
   ${skip?`<p class="note">写真が1枚もない${skip}ページは出力しません。</p>`:''}
   <div id="mk" style="display:grid;gap:8px">
     <button class="pri" data-a="mk" data-t="pdf" ${ps.length?'':'disabled'}>PDFを作る</button>
     <button class="pri" data-a="mk" data-t="xlsx" ${ps.length?'':'disabled'}>エクセルを作る</button>
-    <button data-a="mk" data-t="zip">PCへ渡すデータを作る（PCで続きを編集）</button></div>
+    <button class="pri" data-a="mk" data-t="mail" ${ps.length?'':'disabled'}>PDFとエクセルをメールで送る</button>
+    <button data-a="mk" data-t="photos" ${ps.length?'':'disabled'}>写真だけをまとめて保存（建屋ごとのフォルダ）</button></div>
   <div id="rd" class="note"></div>
+  <details style="margin-top:12px"><summary style="font-size:14px">バックアップ（機種変更・別の端末で続きを編集するとき）</summary>
+    <button style="margin-top:6px" data-a="mk" data-t="zip">バックアップを作る</button></details>
   <div class="row" style="margin-top:12px"><button data-a="close">閉じる</button></div>`;
   $('#dlg').showModal();
 }
-function fileName(ext){
+function fill(s){
   const m={'{件名}':L.title||'無題','{場所}':L.place.filter(Boolean).slice(0,2).join('_'),'{日付}':(L.date||'').replace(/-/g,'')};
-  return (cfg.file.replace(/\{件名\}|\{場所\}|\{日付\}/g,x=>m[x]).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').replace(/[. ]+$/,'').slice(0,100)||'写真台帳')+'.'+ext;
+  return s.replace(/\{件名\}|\{場所\}|\{日付\}/g,x=>m[x]);
+}
+function fileName(ext){
+  return (fill(cfg.file).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').replace(/[. ]+$/,'').slice(0,100)||'写真台帳')+'.'+ext;
+}
+const PDF_T='application/pdf',XLSX_T='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const mb=n=>(n/1048576).toFixed(1)+'MB';
+/* PDF とエクセルを作り、共有画面（メールなど）に2つとも添付して渡す。
+   エクセルの共有に対応していない端末では、保存してからメールに添付してもらう */
+async function makeMail(rd,prog){
+  const files=[new File(await makePdf(prog),fileName('pdf'),{type:PDF_T}),new File(await makeXlsx(prog),fileName('xlsx'),{type:XLSX_T})];
+  mail={files,subj:fill(cfg.mailSubj).replace(/\s+/g,' '),body:fill(cfg.mailBody)};
+  let sh=false;try{sh=!!navigator.canShare?.({files})}catch(e){}
+  const all=files[0].size+files[1].size;
+  rd.innerHTML=`<p>PDF（${mb(files[0].size)}）とエクセル（${mb(files[1].size)}）ができました。</p>
+    ${all>10485760?`<div class="warn">合計 ${mb(all)} です。メールの容量の上限を超えて送れないことがあります。${light?'分けて送るか、ページを減らしてください。':''}</div>${light?'':'<button style="width:100%;margin-bottom:8px" data-a="mk" data-t="light">写真を軽くして作り直す</button>'}`:''}
+    ${sh?`<button class="pri" style="width:100%" data-a="sharemail">メールで送る</button><p class="note">次の画面で「メール」を選ぶと、2つとも添付された状態で開きます。宛先を入れて送ってください。</p>`
+    :`<p>この端末では自動で添付できないため、次の順に進めてください。</p><div style="display:grid;gap:8px"><button data-a="savemail" data-n="0">1. PDFを保存</button><button data-a="savemail" data-n="1">2. エクセルを保存</button><button data-a="openmail">3. メールを開く</button></div><p class="note">開いたメールに、保存した2つのファイル（「ダウンロード」の中）を添付して送ってください。</p>`}`;
+}
+/* 出力に使う写真を読む。light のときは長辺1000pxに縮める（印刷で約230dpi） */
+async function getPhoto(id){
+  const r=await dbGet('photos',id);if(!r||!light)return r;
+  const u=URL.createObjectURL(new Blob([r.buf],{type:'image/jpeg'}));
+  try{
+    const im=await loadImg(u),k=Math.min(1,1000/Math.max(r.w,r.h)),c=document.createElement('canvas');c.width=Math.round(r.w*k);c.height=Math.round(r.h*k);
+    const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(im,0,0,c.width,c.height);const buf=await toJpeg(c,.7);
+    return buf.byteLength<r.buf.byteLength?{w:c.width,h:c.height,buf}:r;
+  }finally{URL.revokeObjectURL(u)}
 }
 async function make(t){
-  const rd=$('#rd');$$('#mk button').forEach(b=>b.disabled=true);rd.textContent='作成中です…';
+  const rd=$('#rd');$$('[data-a=mk]').forEach(b=>b.disabled=true);rd.textContent='作成中です…';
   busy=true;await flush();await new Promise(r=>setTimeout(r,30));
   const prog=(i,n)=>{rd.textContent=`作成中です… ${i}/${n}`};
   try{
-    const [parts,mime]=t==='pdf'?[await makePdf(prog),'application/pdf']:t==='xlsx'?[await makeXlsx(prog),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']:[await makeBackup(prog),'application/zip'];
-    ready=new File(parts,fileName(t),{type:mime});
+    if(t==='mail'||t==='light'){light=t==='light';await makeMail(rd,prog);return}
+    const [parts,mime]=t==='pdf'?[await makePdf(prog),PDF_T]:t==='xlsx'?[await makeXlsx(prog),XLSX_T]:[await(t==='photos'?makePhotos:makeBackup)(prog),'application/zip'];
+    ready=new File(parts,t==='photos'?fileName('zip').replace(/\.zip$/,'_写真.zip'):fileName(t),{type:mime});
     let sh=false;try{sh=!!navigator.canShare?.({files:[ready]})}catch(e){}
     rd.innerHTML=`<p><b>${esc(ready.name)}</b>（${(ready.size/1048576).toFixed(1)}MB）ができました。</p><div class="row"><button class="pri" data-a="save">この端末に保存</button>${sh?'<button data-a="share">共有（メールなどで送る）</button>':''}</div>`;
   }catch(e){rd.innerHTML='<div class="warn">作成できませんでした。もう一度お試しください。</div>';fail(e,'作成できませんでした')}
-  finally{busy=false;$$('#mk button').forEach(b=>b.disabled=b.dataset.t!=='zip'&&!outPages().length)}
+  finally{busy=false;light=false;$$('[data-a=mk]').forEach(b=>b.disabled=b.dataset.t!=='zip'&&!outPages().length)}
 }
 function download(f){const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
 function workLines(v){const a=String(v).replace(/\r/g,'').split('\n');return a.length<=WORK_LINES?a:[...a.slice(0,WORK_LINES-1),a.slice(WORK_LINES-1).filter(Boolean).join('　')]}
@@ -507,6 +628,29 @@ async function unzip(buf){
   return m;
 }
 
+/* ----- 写真だけをまとめる：建屋ごとのフォルダに、建屋名＋部屋の名前で入れる ----- */
+const safe=s=>oneLine(s).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').slice(0,60).replace(/^[. ]+|[. ]+$/g,'');
+function photoNames(){
+  const out=[],used=new Set(),cnt=new Map();
+  for(const p of outPages()){
+    const no=new Map(); // このページが、同じ建屋・部屋の何ページ目か（作業前と作業後で番号をそろえる）
+    for(const [j,s] of p.slots.entries()){if(!s.photo)continue;
+      const pl=val(p,j,'place'),b=bldg(pl[1]),k=norm(b+'|'+oneLine(pl[2]));
+      if(!no.has(k)){cnt.set(k,(cnt.get(k)||0)+1);no.set(k,cnt.get(k))}
+      const m={'{施設}':pl[0],'{建屋}':b,'{部屋}':pl[2],'{位置}':pl[3],'{見出し}':val(p,j,'cap'),'{日付}':val(p,j,'date').replace(/-/g,'')};
+      const base=cfg.photoName.replace(/\{(?:施設|建屋|部屋|位置|見出し|日付)\}/g,x=>safe(m[x])).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').replace(/_{2,}/g,'_').replace(/^[_. ]+|[_. ]+$/g,'').slice(0,120)||'写真';
+      const dir=safe(b)||'建屋名なし';let n=no.get(k),f;
+      do{f=dir+'/'+base+(n>1?'_'+n:'')+'.jpg';n++}while(used.has(norm(f)));
+      used.add(norm(f));out.push([f,s.photo])}
+  }
+  return out;
+}
+async function makePhotos(prog){
+  const a=photoNames(),files=[];
+  for(const [i,[f,id]] of a.entries()){const r=await dbGet('photos',id);if(r)files.push([f,r.buf]);prog(i+1,a.length)}
+  return zip(files);
+}
+
 /* ----- 受け渡しデータ ----- */
 async function makeBackup(prog){
   const files=[],map={},led=structuredClone(L);let n=0;
@@ -525,7 +669,7 @@ $('#imp').onchange=async e=>{
     const d=JSON.parse(new TextDecoder().decode(js));if(d.app!=='shashin-daicho')throw new Error('写真台帳のデータではありません');
     // 決まった項目だけを取り出し、必ず新しい台帳として追加する（既存の台帳は上書きしない）
     const S=v=>typeof v==='string'?v:'',P=v=>Array.isArray(v)?[0,1,2,3].map(i=>S(v[i])):null,N=v=>typeof v==='string'?v:null,o=d.ledger;
-    const l={...newLedger(),title:S(o.title),title2:S(o.title2),date:isDate(o.date)?o.date:'',place:P(o.place)||['','','',''],work:S(o.work),mode:['pair','before','after'].includes(o.mode)?o.mode:'pair',pages:[]};
+    const l={...newLedger(),title:S(o.title),title2:S(o.title2),date:isDate(o.date)?o.date:'',place:P(o.place)||['','','',''],work:S(o.work),mode:['pair','before','after'].includes(o.mode)?o.mode:'pair',split:SPLITS.includes(o.split)?o.split:'',pages:[]};
     const recs=[];
     for(const p of o.pages){const q=newPage();for(const j of [0,1]){const s=p.slots[j]||{},t=q.slots[j];t.date=isDate(s.date)||s.date===''?s.date:null;t.place=Array.isArray(s.place)?[0,1,2,3].map(i=>N(s.place[i])):null;t.work=N(s.work);t.cap=N(s.cap);
       const i=s.photo&&d.photos[s.photo],b=i&&m.get(i.file);if(b){const im=await thumbOf(b);const id=uid();recs.push({id,lid:l.id,...im,buf:b});t.photo=id}}l.pages.push(q)}
@@ -546,35 +690,41 @@ const xe=s=>String(s).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g,'').re
 async function makeXlsx(prog){
   const ps=outPages(),ss=new Map(),si=t=>{if(!ss.has(t))ss.set(t,ss.size);return ss.get(t)};
   const H='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n',NS='http://schemas.openxmlformats.org/',R=NS+'officeDocument/2006/relationships';
-  let rows='',merges=[],brk='',pics='',rels='',n=0;const media=[];
-  for(const [pi,p] of ps.entries()){
+  const media=[],shs=[],used=new Set();let n=0,done=0;
+  /* シート名：使えない記号を外し、31文字まで。同じ名前になったら (2) を付ける */
+  const clean=s=>s.replace(/[\\/?*[\]:\x00-\x1f]/g,'').trim().slice(0,31).replace(/^'+|'+$/g,'').trim();
+  const uniq=s=>{let b=clean(s)||clean(cfg.sheet)||'写真台帳',x=b;if(/^(history|履歴)$/i.test(b))x=b+='_';for(let i=2;used.has(norm(x));i++)x=b.slice(0,31-`(${i})`.length)+`(${i})`;used.add(norm(x));return x};
+  for(const sh of sheets(ps)){let rows='',merges=[],brk='',pics='',rels='',m=0;
+  for(const [pi,p] of sh.pages.entries()){
     const o=pi*57,cell={};
     for(const j of [0,1])for(const [r,c,t,,k] of texts(p,j))cell[r+'.'+c]=k==='date'?(isDate(t)?{n:serial(t)}:undefined):{s:si(t)};
     TPL.rows.forEach((st,i)=>{const r=o+i+1;
       rows+=`<row r="${r}" ht="15" customHeight="1">`+st.map((s,c)=>{const v=cell[(i+1)+'.'+c];if(s<0&&!v)return '';const a=`r="${'ABCDEF'[c]}${r}" s="${Math.max(s,0)}"`;return !v?`<c ${a}/>`:'n' in v?`<c ${a}><v>${v.n}</v></c>`:`<c ${a} t="s"><v>${v.s}</v></c>`}).join('')+'</row>'});
     merges.push(...TPL.merges.map(m=>m.replace(/\d+/g,x=>+x+o)));
-    if(pi<ps.length-1)brk+=`<brk id="${o+57}" max="5" man="1"/>`;
-    for(const j of [0,1]){const id=p.slots[j].photo,r=id&&await dbGet('photos',id);if(!r)continue;n++;
+    if(pi<sh.pages.length-1)brk+=`<brk id="${o+57}" max="5" man="1"/>`;
+    for(const j of [0,1]){const id=p.slots[j].photo,r=id&&await getPhoto(id);if(!r)continue;n++;m++;
       const q=place(r.w,r.h,302,255),E=v=>Math.round(v*12700),[cx,cy]=q.crop.map(v=>Math.round(v*100000));
-      media.push([`xl/media/image${n}.jpg`,r.buf]);rels+=`<Relationship Id="rId${n}" Type="${R}/image" Target="../media/image${n}.jpg"/>`;
-      pics+=`<xdr:oneCellAnchor><xdr:from><xdr:col>1</xdr:col><xdr:colOff>${E(q.x)}</xdr:colOff><xdr:row>${o+j*29+4}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="${E(q.w)}" cy="${E(q.h)}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${n+1}" name="写真 ${n}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId${n}"/>${cx||cy?`<a:srcRect l="${cx}" t="${cy}" r="${cx}" b="${cy}"/>`:''}<a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${E(q.w)}" cy="${E(q.h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`}
-    prog(pi+1,ps.length);
+      media.push([`xl/media/image${n}.jpg`,r.buf]);rels+=`<Relationship Id="rId${m}" Type="${R}/image" Target="../media/image${n}.jpg"/>`;
+      pics+=`<xdr:oneCellAnchor><xdr:from><xdr:col>1</xdr:col><xdr:colOff>${E(q.x)}</xdr:colOff><xdr:row>${o+j*29+4}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="${E(q.w)}" cy="${E(q.h)}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${m+1}" name="写真 ${m}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId${m}"/>${cx||cy?`<a:srcRect l="${cx}" t="${cy}" r="${cx}" b="${cy}"/>`:''}<a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${E(q.w)}" cy="${E(q.h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`}
+    prog(++done,ps.length);
   }
-  const sheet=(cfg.sheet.replace(/[\\/?*[\]:]/g,'').slice(0,31).replace(/^'+|'+$/g,''))||'写真台帳';
+  shs.push({name:uniq(L.split===''?cfg.sheet:sh.name),rows,merges,brk,pics,rels,n:sh.pages.length})}
   const df={seireki:'yyyy"年"m"月"d"日"',wareki:'[$-411]ggge"年"m"月"d"日"',slash:'yyyy/mm/dd'}[cfg.dateFmt];
   const X=`xmlns="${NS}spreadsheetml/2006/main"`,OX='application/vnd.openxmlformats-officedocument.';
   const col=(a,b,w)=>`<col min="${a}" max="${b}" width="${w}" customWidth="1"/>`;
   return zip([
-    ['[Content_Types].xml',H+`<Types xmlns="${NS}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/><Override PartName="/xl/workbook.xml" ContentType="${OX}spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${OX}spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${OX}spreadsheetml.styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="${OX}spreadsheetml.sharedStrings+xml"/><Override PartName="/xl/drawings/drawing1.xml" ContentType="${OX}drawing+xml"/></Types>`],
+    ['[Content_Types].xml',H+`<Types xmlns="${NS}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/><Override PartName="/xl/workbook.xml" ContentType="${OX}spreadsheetml.sheet.main+xml"/>${shs.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="${OX}spreadsheetml.worksheet+xml"/><Override PartName="/xl/drawings/drawing${i+1}.xml" ContentType="${OX}drawing+xml"/>`).join('')}<Override PartName="/xl/styles.xml" ContentType="${OX}spreadsheetml.styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="${OX}spreadsheetml.sharedStrings+xml"/></Types>`],
     ['_rels/.rels',H+`<Relationships xmlns="${NS}package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
-    ['xl/workbook.xml',H+`<workbook ${X} xmlns:r="${R}"><sheets><sheet name="${xe(sheet)}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">'${xe(sheet.replace(/'/g,"''"))}'!$A$1:$F$${ps.length*57}</definedName></definedNames></workbook>`],
-    ['xl/_rels/workbook.xml.rels',H+`<Relationships xmlns="${NS}package/2006/relationships"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/styles" Target="styles.xml"/><Relationship Id="rId3" Type="${R}/sharedStrings" Target="sharedStrings.xml"/></Relationships>`],
-    ['xl/worksheets/sheet1.xml',H+`<worksheet ${X} xmlns:r="${R}"><sheetViews><sheetView view="pageBreakPreview" zoomScale="85" zoomScaleNormal="75" zoomScaleSheetLayoutView="85" workbookViewId="0"/></sheetViews><sheetFormatPr defaultColWidth="9" defaultRowHeight="15" customHeight="1"/><cols>${col(1,1,1.6640625)}${col(2,2,56)}${col(3,3,1.6640625)}${col(4,5,20.77734375)}${col(6,6,1.6640625)}</cols><sheetData>${rows}</sheetData><mergeCells count="${merges.length}">${merges.map(m=>`<mergeCell ref="${m}"/>`).join('')}</mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0" right="0" top="0.94488188976377963" bottom="0.78740157480314965" header="0" footer="0"/><pageSetup paperSize="9" scale="88" fitToHeight="0" orientation="portrait"/>${brk?`<rowBreaks count="${ps.length-1}" manualBreakCount="${ps.length-1}">${brk}</rowBreaks>`:''}<ignoredErrors><ignoredError sqref="A1:F${ps.length*57}" numberStoredAsText="1"/></ignoredErrors><drawing r:id="rId1"/></worksheet>`],
-    ['xl/worksheets/_rels/sheet1.xml.rels',H+`<Relationships xmlns="${NS}package/2006/relationships"><Relationship Id="rId1" Type="${R}/drawing" Target="../drawings/drawing1.xml"/></Relationships>`],
+    ['xl/workbook.xml',H+`<workbook ${X} xmlns:r="${R}"><sheets>${shs.map((s,i)=>`<sheet name="${xe(s.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets><definedNames>${shs.map((s,i)=>`<definedName name="_xlnm.Print_Area" localSheetId="${i}">'${xe(s.name.replace(/'/g,"''"))}'!$A$1:$F$${s.n*57}</definedName>`).join('')}</definedNames></workbook>`],
+    ['xl/_rels/workbook.xml.rels',H+`<Relationships xmlns="${NS}package/2006/relationships">${shs.map((_,i)=>`<Relationship Id="rId${i+1}" Type="${R}/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')}<Relationship Id="rId${shs.length+1}" Type="${R}/styles" Target="styles.xml"/><Relationship Id="rId${shs.length+2}" Type="${R}/sharedStrings" Target="sharedStrings.xml"/></Relationships>`],
     ['xl/styles.xml',H+`<styleSheet ${X}><numFmts count="1"><numFmt numFmtId="176" formatCode="${xe(df)}"/></numFmts>${TPL.fonts}<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>${TPL.borders}<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${TPL.xfs.length}">${TPL.xfs.join('')}</cellXfs><cellStyles count="1"><cellStyle name="標準" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
     ['xl/sharedStrings.xml',H+`<sst ${X} uniqueCount="${ss.size}">${[...ss.keys()].map(t=>`<si><t xml:space="preserve">${xe(t)}</t></si>`).join('')}</sst>`],
-    ['xl/drawings/drawing1.xml',H+`<xdr:wsDr xmlns:xdr="${NS}drawingml/2006/spreadsheetDrawing" xmlns:a="${NS}drawingml/2006/main" xmlns:r="${R}">${pics}</xdr:wsDr>`],
-    ['xl/drawings/_rels/drawing1.xml.rels',H+`<Relationships xmlns="${NS}package/2006/relationships">${rels}</Relationships>`],
+    ...shs.flatMap((s,i)=>[
+    [`xl/worksheets/sheet${i+1}.xml`,H+`<worksheet ${X} xmlns:r="${R}"><sheetViews><sheetView${i?'':' tabSelected="1"'} view="pageBreakPreview" zoomScale="85" zoomScaleNormal="75" zoomScaleSheetLayoutView="85" workbookViewId="0"/></sheetViews><sheetFormatPr defaultColWidth="9" defaultRowHeight="15" customHeight="1"/><cols>${col(1,1,1.6640625)}${col(2,2,56)}${col(3,3,1.6640625)}${col(4,5,20.77734375)}${col(6,6,1.6640625)}</cols><sheetData>${s.rows}</sheetData><mergeCells count="${s.merges.length}">${s.merges.map(m=>`<mergeCell ref="${m}"/>`).join('')}</mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0" right="0" top="0.94488188976377963" bottom="0.78740157480314965" header="0" footer="0"/><pageSetup paperSize="9" scale="88" fitToHeight="0" orientation="portrait"/>${s.brk?`<rowBreaks count="${s.n-1}" manualBreakCount="${s.n-1}">${s.brk}</rowBreaks>`:''}<ignoredErrors><ignoredError sqref="A1:F${s.n*57}" numberStoredAsText="1"/></ignoredErrors><drawing r:id="rId1"/></worksheet>`],
+    [`xl/worksheets/_rels/sheet${i+1}.xml.rels`,H+`<Relationships xmlns="${NS}package/2006/relationships"><Relationship Id="rId1" Type="${R}/drawing" Target="../drawings/drawing${i+1}.xml"/></Relationships>`],
+    [`xl/drawings/drawing${i+1}.xml`,H+`<xdr:wsDr xmlns:xdr="${NS}drawingml/2006/spreadsheetDrawing" xmlns:a="${NS}drawingml/2006/main" xmlns:r="${R}">${s.pics}</xdr:wsDr>`],
+    [`xl/drawings/_rels/drawing${i+1}.xml.rels`,H+`<Relationships xmlns="${NS}package/2006/relationships">${s.rels}</Relationships>`],
+    ]),
     ...media]);
 }
 function serial(s){const [y,m,d]=s.split('-').map(Number);return Math.round((Date.UTC(y,m-1,d)-Date.UTC(1899,11,30))/864e5)}
@@ -602,7 +752,7 @@ async function makePdf(prog){
     let T='',S='';const xo=new Set(),Y=r=>PGH-(PY+(r-1)*RH); // 行 r の上端
     const img=(id,x,y,w,h)=>{xo.add(id);return `q ${f(w)} 0 0 ${f(h)} ${f(x)} ${f(y)} cm /I${id} Do Q\n`};
     for(const j of [0,1]){
-      const o=j*29,re=p.slots[j].photo&&await dbGet('photos',p.slots[j].photo);
+      const o=j*29,re=p.slots[j].photo&&await getPhoto(p.slots[j].photo);
       for(let [r,c,t,span,k] of texts(p,j)){
         if(k==='date')t=fmtDate(t);if(!t)continue;t=t.replace(/[\x00-\x1f]/g,' ');
         const cap=k==='cap',lab=k==='label',x0=PX[c],x1=cap?PX[2]:PX[c+span],size=cap?13.2:lab?11.4:9.72,m=await textImg(t,size,x1-x0-3.5);
