@@ -72,7 +72,7 @@ summary{cursor:pointer;font-weight:700;min-height:32px}
 button.ph{border:2px dashed #8fa3ab;color:var(--main);font-weight:700}
 button.ph.next{border-color:var(--main);background:var(--soft)}
 .page{scroll-margin-top:70px;content-visibility:auto;contain-intrinsic-size:auto 1400px}
-.page.cmp{contain-intrinsic-size:auto 260px}
+.page.cmp{contain-intrinsic-size:auto 310px}
 .page h2{font-size:17px;margin:0;flex:1 0 auto;max-width:100%;overflow-wrap:anywhere}
 #bar{position:fixed;left:0;right:0;bottom:0;z-index:6;background:#fff;border-top:1px solid var(--line);padding:8px 12px;padding-bottom:max(8px,env(safe-area-inset-bottom))}
 #bar>div{max-width:1100px;margin:0 auto}
@@ -86,6 +86,27 @@ dialog h2{margin:0 0 10px;font-size:18px}
 dialog #toast{top:70px;bottom:auto}
 #toast{position:fixed;left:50%;bottom:220px;width:max-content;transform:translateX(-50%);z-index:20;background:#1c2529;color:#fff;border-radius:8px;padding:10px 16px;max-width:90vw;font-size:15px}
 [hidden]{display:none!important}
+input[type=checkbox]{width:24px;height:24px;min-height:0;margin:0;flex:none;accent-color:var(--main)}
+input[type=range]{padding:0;border:0;background:transparent;min-height:40px;accent-color:#58a6bd}
+.ck{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:400;font-size:15px;margin:0}
+.pw{position:relative;display:block}
+.pw canvas{position:absolute;pointer-events:none}
+#camv{width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border-radius:0;background:#000;color:#fff;overflow:hidden}
+#camv[open]{display:flex;flex-direction:column}
+#camv button{color:var(--ink)}
+#camv button.pri{color:#fff}
+#camv button[aria-pressed=true]{background:#ffd966;border-color:#ffd966;font-weight:700}
+.stg{flex:1;min-height:0;min-width:0;position:relative;overflow:hidden}
+.stg video,.frm{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+.frm.rot{transform:translate(-50%,-50%) rotate(90deg)}
+.frm>*{position:absolute;left:0;top:0;width:100%;height:100%}
+.frm .bdc{touch-action:none;cursor:move;outline:2px dashed #ffd966;outline-offset:2px}
+.vmsg{position:absolute;inset:0;display:grid;place-content:center;gap:12px;padding:20px;text-align:center}
+.ctl{flex:none;max-height:62%;overflow:auto;padding:8px 12px max(10px,env(safe-area-inset-bottom));background:#14262d}
+.ctl .row{margin-top:6px}
+.ctl label{color:#fff}
+#v-shut{display:block;width:76px;height:76px;border-radius:50%;margin:8px auto 0;padding:0;background:#fff;border:6px solid #8fb4c1}
+@media(orientation:landscape) and (max-height:600px){#camv[open]{flex-direction:row}.ctl{width:300px;max-height:none;padding-right:max(12px,env(safe-area-inset-right))}}
 .item{display:flex;gap:10px;align-items:center}
 .item b{display:block;overflow-wrap:anywhere}
 </style>
@@ -94,6 +115,7 @@ dialog #toast{top:70px;bottom:auto}
 <div id="app"></div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <dialog id="dlg"></dialog>
+<dialog id="camv" aria-label="撮影と看板"></dialog>
 <!-- capture 付き＝カメラが直接開く / なし＝アルバムから選ぶ -->
 <input type="file" id="cam" accept="image/*" capture="environment" hidden>
 <input type="file" id="alb" accept="image/*" multiple hidden>
@@ -111,6 +133,9 @@ const DEFAULTS={
   photoRoot:'title', // 写真をまとめるフォルダ名：title=工事件名 facility=施設名
   photoName:'{建屋}_{部屋}_{見出し}', // 写真のファイル名
   split:'', // シート分け：''=分けない 0=施設名 1=棟・階 1a=棟だけ 2=部屋 3=位置
+  board:{on:true,alb:false,x:.015,y:.97,w:.28}, // 看板：on=撮影時に入れる alb=アルバムの写真にも入れる x,y=位置(0〜1) w=幅(写真の長辺に対する割合)
+  boardName:'現場名', boardLines:['{棟}','{階}　{部屋}　{位置}','{自由}','{見出し}'], // 看板の左上の文字と、下の枠の1〜4行目
+  camera:'live', camRot:false, // camera：live=看板を見ながら撮る native=スマホのカメラで撮ってから看板を入れる
   places:['施設名（例：〇〇高等学校）','棟・階（例：1号棟　1階）','部屋（例：EPS）','位置（例：天井）']
 };
 const WORK_LINES=6;
@@ -127,10 +152,10 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,9);
 const p2=n=>String(n).padStart(2,'0');
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`};
-const VER='afd31eda73';
+const VER='464c5ca43c';
 let toastT;const toastEl=$('#toast');
 /* 出力・設定の画面が開いているときは、その中に出さないと後ろに隠れる */
-function toast(m,ms=2600){const t=toastEl,d=$('#dlg');(d.open?d:document.body).append(t);t.textContent=m;t.hidden=false;clearTimeout(toastT);if(ms)toastT=setTimeout(()=>t.hidden=true,ms)}
+function toast(m,ms=2600){const t=toastEl;($('#camv[open]')||$('#dlg[open]')||document.body).append(t);t.textContent=m;t.hidden=false;clearTimeout(toastT);if(ms)toastT=setTimeout(()=>t.hidden=true,ms)}
 function fail(e,what){console.error(e);
   const q=e&&(e.name==='QuotaExceededError'||/quota/i.test(e.message||''));
   toast(what+(q?'：端末の空き容量が足りません。':'：'+(e&&e.message||e)),8000)}
@@ -170,9 +195,10 @@ const dbDel=(s,k)=>tx([s],'readwrite',t=>{t.objectStore(s).delete(k)});
 let L=null;          // 開いている台帳
 let clip=null;       // コピー中の内容 {f:'place'|'work', v}
 let urls=new Map();  // 写真のサムネイル表示用
-const newSlot=()=>({photo:null,date:null,place:null,work:null,cap:null});
+const newSlot=()=>({photo:null,date:null,place:null,work:null,cap:null,bd:null,bt:null}); // bd=看板の位置と大きさ（null=看板なし） bt=看板だけの文字
 const newPage=()=>({id:uid(),slots:[newSlot(),newSlot()]});
-const newLedger=()=>({id:uid(),title:'',title2:'',date:today(),place:['','','',''],work:'',mode:'pair',split:cfg.split||'',cur:null,pages:[newPage()],created:Date.now(),updated:Date.now()});
+const newLedger=()=>({id:uid(),title:'',title2:'',date:today(),place:['','','',''],work:'',mode:'pair',split:cfg.split||'',board:newBoard(),cur:null,pages:[newPage()],created:Date.now(),updated:Date.now()});
+const newBoard=()=>({...DEFAULTS.board,...cfg.board,set:false,free:''}); // set=この台帳で大きさを決めたか free=看板の3行目
 /* 個別の値がなければ共通の値を使う。作業後の場所・内容は、作業前の個別変更も引き継ぐ */
 function inherited(p,s,f){
   if(f==='cap')return s?cfg.capA:cfg.capB;
@@ -253,17 +279,19 @@ async function home(){
 }
 async function open(id){
   L=await dbGet('ledgers',id);if(!L)return home();
+  L.board||=newBoard();                      // 看板ができる前に作った台帳
   if(!SPLITS.includes(L.split))L.split=''; // シート分けができる前に作った台帳
   try{navigator.storage?.persist?.()}catch(e){}
   await editor();
 }
 
 /* ===== 画面：編集 ===== */
-function freeUrls(){urls.forEach(u=>URL.revokeObjectURL(u));urls.clear()}
+const dims=new Map(); // 写真の縦横（看板の位置の計算用）
+function freeUrls(){dims.clear();urls.forEach(u=>URL.revokeObjectURL(u));urls.clear()}
 async function loadUrls(){
   freeUrls();
   await withDb(d=>new Promise((ok,ng)=>{const r=d.transaction('photos').objectStore('photos').index('lid').openCursor(IDBKeyRange.only(L.id));
-    r.onsuccess=()=>{const c=r.result;if(!c)return ok();urls.set(c.value.id,URL.createObjectURL(new Blob([c.value.thumb],{type:'image/jpeg'})));c.continue()};r.onerror=()=>ng(r.error)}));
+    r.onsuccess=()=>{const c=r.result;if(!c)return ok();dims.set(c.value.id,[c.value.w,c.value.h]);urls.set(c.value.id,URL.createObjectURL(new Blob([c.value.thumb],{type:'image/jpeg'})));c.continue()};r.onerror=()=>ng(r.error)}));
 }
 async function editor(){
   tab='work';opened.clear();
@@ -279,6 +307,10 @@ async function editor(){
       <div class="fld"><div class="fh"><span class="lb">${esc(cfg.labels[2])}</span>${cp('place','common')}</div><div class="g2">${L.place.map((v,i)=>`<input data-c="place" data-i="${i}" value="${esc(v)}" placeholder="${esc(cfg.places[i])}" aria-label="${esc(cfg.places[i])}" autocomplete="off">`).join('')}</div></div>
       <div class="fld"><label for="split">エクセルのシート分け（${esc(cfg.labels[2])}のどの文言で分けるか）</label><select id="split">${SPLITS.map(v=>`<option value="${v}" ${v===L.split?'selected':''}>${esc(splitName(v))}</option>`).join('')}</select></div>
       <div class="fld"><div class="fh"><span class="lb">${esc(cfg.labels[3])}</span>${cp('work','common')}</div><textarea data-c="work" rows="4" aria-label="${esc(cfg.labels[3])}">${esc(L.work)}</textarea><div class="warn" data-lw hidden></div></div>
+      <div class="fld"><span class="lb">看板</span>
+        <label class="ck"><input type="checkbox" id="b-on" ${L.board.on?'checked':''}>撮影するときに看板を入れる</label>
+        <label class="ck"><input type="checkbox" id="b-alb" ${L.board.alb?'checked':''}>アルバムから選んだ写真にも看板を入れる</label>
+        <label for="b-free" style="margin-top:6px">看板の3行目</label><input id="b-free" value="${esc(L.board.free)}" placeholder="例：ネットワーク機器（空欄なら行を詰めます）" autocomplete="off"></div>
       <p class="note">ここを変えると、個別に変えていない所がすべて変わります。</p>
       <button class="sm" data-a="unify">個別の変更も消して、全ページを共通に戻す</button>
     </details>
@@ -324,7 +356,7 @@ function pageHtml(p,i){
       ${sh&&!c?`<button class="sm" data-a="up" aria-label="${l}を上へ">上へ</button><button class="sm" data-a="down" aria-label="${l}を下へ">下へ</button>`:''}
       ${tab==='sheet'?`<button class="sm" data-a="edit" aria-label="${l}を${c?'編集':'閉じる'}">${c?'編集':'閉じる'}</button>`:''}
       ${c?'':`<button class="sm red" data-a="delp" aria-label="${l}を削除">削除</button>`}</div>
-    ${c?`<div class="mini">${p.slots.map((s,j)=>`<figure><figcaption data-cap="${j}"></figcaption>${s.photo?`<img loading="lazy" alt="${l} ${j?'下段':'上段'}の写真" src="${urls.get(s.photo)||''}">`:'<p>写真なし</p>'}</figure>`).join('')}</div><p class="sum" data-sum></p>`
+    ${c?`<div class="mini">${p.slots.map((s,j)=>`<figure><figcaption data-cap="${j}"></figcaption>${s.photo?`<span class="pw"><img loading="lazy" alt="${l} ${j?'下段':'上段'}の写真" src="${urls.get(s.photo)||''}"><canvas data-b="${i}.${j}" hidden></canvas></span><button class="sm" style="width:100%;border:0;border-radius:0" data-a="board" data-k="${i}.${j}"></button>`:'<p>写真なし</p>'}</figure>`).join('')}</div><p class="sum" data-sum></p>`
       :`<div class="slots">${p.slots.map((s,j)=>slotHtml(p,i,s,j)).join('')}</div>`}</section>`;
 }
 /* 一覧用の短い説明：日付、場所、作業内容の1行目 */
@@ -333,8 +365,8 @@ function slotHtml(p,i,s,j){
   const k=i+'.'+j,n=esc(`${pageLabel(p)} ${j?'下段':'上段'} `);
   return `<div class="slot" data-s="${j}">
     <div class="sh"><span>${j?'下段':'上段'}</span><input data-v="cap" data-k="${k}" aria-label="${n}写真の見出し"></div>
-    ${s.photo?`<img class="ph" loading="lazy" alt="${n}の写真" src="${urls.get(s.photo)||''}">
-      <div class="row" style="margin-top:6px"><button class="sm" data-a="shot" data-k="${k}">撮り直す</button><button class="sm" data-a="pick" data-k="${k}">選び直す</button>${j?'':`<button class="sm" data-a="swap">上下入替</button>`}<button class="sm red" data-a="delph" data-k="${k}">写真を削除</button></div>`
+    ${s.photo?`<span class="pw"><img class="ph" loading="lazy" alt="${n}の写真" src="${urls.get(s.photo)||''}"><canvas data-b="${k}" hidden></canvas></span>
+      <div class="row" style="margin-top:6px"><button class="sm" data-a="board" data-k="${k}"></button><button class="sm" data-a="shot" data-k="${k}">撮り直す</button><button class="sm" data-a="pick" data-k="${k}">選び直す</button>${j?'':`<button class="sm" data-a="swap">上下入替</button>`}<button class="sm red" data-a="delph" data-k="${k}">写真を削除</button></div>`
     :`<button class="ph" data-a="shot" data-k="${k}">ここに撮影</button><div class="row" style="margin-top:6px"><button class="sm" data-a="pick" data-k="${k}">アルバムから選ぶ</button>${j?'':`<button class="sm" data-a="swap">上下入替</button>`}</div>`}
     <div class="fld"><div class="fh"><span class="lb">${esc(cfg.labels[1])}<span class="tag" data-t="date" data-k="${k}"></span></span><button class="sm" data-a="reset" data-f="date" data-k="${k}">戻す</button></div><input type="date" min="1901-01-01" max="9999-12-31" data-v="date" data-k="${k}" aria-label="${n}${esc(cfg.labels[1])}"></div>
     <div class="fld"><div class="fh"><span class="lb">${esc(cfg.labels[2])}<span class="tag" data-t="place" data-k="${k}"></span></span></div><div class="g2">${[0,1,2,3].map(q=>`<input data-v="place" data-i="${q}" data-k="${k}" placeholder="${esc(cfg.places[q])}" aria-label="${n}${esc(cfg.places[q])}" autocomplete="off">`).join('')}</div>
@@ -368,6 +400,7 @@ function refresh(){
   const ck=curKey(),sn=$('#pages [data-sn]');if(sn){const s=g.find(s=>s.k===ck);sn.textContent=`${setName(s)}（${s.pages.length}ページ）`}
   const so=L.split===''?'':g.map(s=>`<option value="${esc(s.pages[0].id)}" ${s.k===ck?'selected':''}>${esc(sheetLabel(s.name))}（${s.pages.length}ページ）</option>`).join('');
   if($('#sheet').dataset.o!==so){$('#sheet').innerHTML=so;$('#sheet').dataset.o=so}
+  drawBoards();
   const t=nextTarget();
   $('main').style.paddingBottom=$('#bar').offsetHeight+44+'px';
   $('#shoot').textContent=`${t.i<L.pages.length?pageLabel(L.pages[t.i]):(L.split===''?'':sheetLabel(sheetName(curPage()))+' ')+(g.find(s=>s.k===ck).pages.length+1)+'ページ'} ${t.i<L.pages.length?val(L.pages[t.i],t.j,'cap'):(t.j?cfg.capA:cfg.capB)} を撮影`;
@@ -386,10 +419,11 @@ function nextTarget(){
 /* ===== 写真の取り込み ===== */
 let target=null,busy=false;
 function pick(input,t){if(busy)return toast('処理中です。少しお待ちください。');target=t;input.value='';input.click()}
-$('#cam').onchange=e=>take([...e.target.files]);
-$('#alb').onchange=e=>take([...e.target.files]);
-async function take(files){
-  if(!files.length||!L)return;
+$('#cam').onchange=async e=>{const v=V;if(await take([...e.target.files],true)&&v&&v===V)closeView()};
+$('#alb').onchange=e=>take([...e.target.files],false);
+/* cam=true は撮影、false はアルバム。看板の位置と大きさは写真ごとに控えるので、後から全体の大きさを変えても撮影済みの写真は動かない */
+async function take(files,cam){
+  if(!files.length||!L)return 0;
   busy=true;let last=null,done=0;const bad=[];
   try{
     if(files.length>1){ // 撮影日時が全部わかるときは撮影順に並べる
@@ -398,17 +432,19 @@ async function take(files){
     }
     const L0=L;
     for(const f of files){
-      if(L!==L0)return;
+      if(L!==L0)return 0;
       toast(`写真を取り込み中… ${done+1}/${files.length}`,0);
       let ph;try{ph=await shrink(f)}catch(e){console.error(e);bad.push(f.name);continue}
       const t=(done===0&&target)||nextTarget();
       const rec={id:uid(),lid:L.id,...ph};
       await dbPut('photos',rec);
       const n0=L.pages.length,cur0=L.cur;if(n0<=t.i)L.pages.push(newPageHere());
-      const s=L.pages[t.i].slots[t.j],old=s.photo;L.updated=Date.now();
-      try{await commit(()=>{s.photo=rec.id;L.cur=L.pages[t.i].id},()=>{s.photo=old;L.pages.length=n0;L.cur=cur0})}
+      const s=L.pages[t.i].slots[t.j],old=s.photo,{bd:bd0,bt:bt0}=s,g=t.bd;L.updated=Date.now();
+      const bd=g||{on:cam?L.board.on:L.board.alb,x:L.board.x,y:L.board.y,w:L.board.w};
+      try{await commit(()=>{s.photo=rec.id;s.bd=bd.on?bd:null;if(t.bt!==undefined)s.bt=t.bt;L.cur=L.pages[t.i].id},()=>{s.photo=old;s.bd=bd0;s.bt=bt0;L.pages.length=n0;L.cur=cur0})}
       catch(e){await dbDel('photos',rec.id).catch(()=>{});throw e}
-      urls.set(rec.id,URL.createObjectURL(new Blob([rec.thumb],{type:'image/jpeg'})));
+      if(t.def)setBoard(bd);
+      dims.set(rec.id,[rec.w,rec.h]);urls.set(rec.id,URL.createObjectURL(new Blob([rec.thumb],{type:'image/jpeg'})));
       if(old)await dropPhoto(old);
       last={p:L.pages[t.i],j:t.j};done++;
     }
@@ -424,21 +460,22 @@ async function take(files){
     else toast(files.length>1?`${done}枚を台帳に入れました。`:fin&&tab==='work'?`${pageLabel(last.p)}の前後がそろったので、「シート一覧」に移しました。`:`${pageLabel(last.p)}に入れました。`);
   }catch(e){if(L){drawPages();fail(e,'写真を保存できませんでした')}}
   finally{busy=false;target=null}
+  return done;
 }
 async function dropPhoto(id){const u=urls.get(id);if(u)URL.revokeObjectURL(u);urls.delete(id);await dbDel('photos',id)}
 const loadImg=u=>new Promise((ok,ng)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=()=>ng(new Error('画像を読み込めません'));im.src=u});
 /* 向きを直して縮小する。再保存のため位置情報（GPS）は残らない */
 async function shrink(file){
-  const u=URL.createObjectURL(file);
+  const cv=file instanceof HTMLCanvasElement,u=cv?'':URL.createObjectURL(file); // 看板を見ながら撮った写真は canvas で届く
   try{
-    const im=await loadImg(u);
-    const mk=async(max,q)=>{const r=Math.min(1,max/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');
-      c.width=Math.max(1,Math.round(im.naturalWidth*r));c.height=Math.max(1,Math.round(im.naturalHeight*r));
+    const im=cv?file:await loadImg(u),iw=cv?im.width:im.naturalWidth,ih=cv?im.height:im.naturalHeight;
+    const mk=async(max,q)=>{const r=Math.min(1,max/Math.max(iw,ih)),c=document.createElement('canvas');
+      c.width=Math.max(1,Math.round(iw*r));c.height=Math.max(1,Math.round(ih*r));
       const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.imageSmoothingQuality='high';g.drawImage(im,0,0,c.width,c.height);
       const o={w:c.width,h:c.height,buf:await toJpeg(c,q)};c.width=c.height=0;return o};
     const a=await mk(+cfg.size,+cfg.quality),t=await mk(560,.75);
     return {...a,thumb:t.buf};
-  }finally{URL.revokeObjectURL(u)}
+  }finally{if(u)URL.revokeObjectURL(u)}
 }
 /* toBlob はブラウザの空き時間を待つため大きく遅れることがある。待ちの出ない toDataURL を使う */
 async function toJpeg(c,q){
@@ -461,16 +498,187 @@ async function exifTime(f){
   return '';
 }
 
+/* ===== 看板 ===== */
+const BH=.98,BMIN=.15,BMAX=.6; // 看板の高さ（幅に対する割合）と、大きさの下限・上限
+/* 「通信棟　4階」を棟と階に分ける */
+function splitPlace(text){
+  const s=oneLine(text),m=/^(.*?)\s*((?:地下|[BＢ])?[0-9０-９一二三四五六七八九十]+(?:階|[FＦ](?![A-Za-z])).*)$/i.exec(s);
+  if(m)return [m[1],m[2]];const i=s.indexOf(' ');return i<0?[s,'']:[s.slice(0,i),s.slice(i+1)];
+}
+/* 台帳の内容から決まる看板の文字：[現場名の右, 1行目, 2行目, 3行目, 4行目] */
+function boardAuto(p,j){
+  const pl=val(p,j,'place'),[b,f]=splitPlace(pl[1]),m={施設:pl[0],棟:b,階:f,部屋:pl[2],位置:pl[3],自由:L.board.free,見出し:val(p,j,'cap'),作業:val(p,j,'work').split('\n')[0],日付:fmtDate(val(p,j,'date'))};
+  return [pl[0].trim(),...cfg.boardLines.map(s=>s.replace(/\{(施設|棟|階|部屋|位置|自由|見出し|作業|日付)\}/g,(_,k)=>m[k]).replace(/[ 　]{2,}/g,'　').trim())];
+}
+const boardText=(p,j,bt=p.slots[j].bt)=>boardAuto(p,j).map((v,i)=>bt?.[i]??v);
+/* 写真 W×H の中での看板の位置。位置は「動かせる幅」に対する割合なので、必ず写真の中に収まる */
+function boardRect(W,H,b){const w=Math.min(b.w*Math.max(W,H),W,H/BH),h=w*BH;return {x:(W-w)*b.x,y:(H-h)*b.y,w,h}}
+/* 枠に文字を収める。長い行はまず細く小さくし、それでも入らなければ折り返す */
+function fitLines(g,lines,x,y,w,h,max,center,thin=.6){
+  let s=max,rows,cut;
+  for(;;s*=.94){
+    rows=[];cut=false;g.font=`bold ${s}px ${PF}`;
+    for(const l of lines){
+      let r=l;
+      while(r){const k=w/g.measureText(r).width;if(k>=thin||r.length<2){rows.push([r,Math.min(1,k)]);break}
+        let n=1;while(n<r.length&&g.measureText(r.slice(0,n+1)).width<=w)n++;
+        const sp=Math.max(...['　',' ','(','（'].map(c=>r.lastIndexOf(c,n)));if(sp>n*.3)n=sp;cut=true;
+        rows.push([r.slice(0,n),1]);r=r.slice(n).trim()}
+    }
+    if(rows.length*s*1.3<=h&&!(cut&&thin<.9&&s>max*.75)||s<max*.2)break; // 少し小さくすれば1行に入るなら、折り返さない
+  }
+  let cy=center?y+(h-rows.length*s*1.3)/2:y;
+  for(const [r,k] of rows){const fs=s*Math.sqrt(k);g.font=`bold ${fs}px ${PF}`;const tw=g.measureText(r).width,sx=Math.min(1,w/tw);
+    g.save();g.translate(center==='x'?x+(w-tw*sx)/2:x,cy+s*.65);g.scale(sx,1);g.fillText(r,0,0);g.restore();cy+=s*1.3}
+}
+function drawBoard(g,x,y,w,t){
+  const h=w*BH,hh=w*.18,lw=w*.34,b=Math.max(1,w*.007),pad=w*.025;
+  g.save();g.translate(x,y);g.fillStyle='#fff';g.fillRect(0,0,w,h);g.strokeStyle=g.fillStyle='#000';g.lineWidth=b;g.textBaseline='middle';g.textAlign='left';
+  g.strokeRect(b/2,b/2,w-b,h-b);g.beginPath();g.moveTo(0,hh);g.lineTo(w,hh);g.moveTo(lw,0);g.lineTo(lw,hh);g.stroke();
+  fitLines(g,[cfg.boardName],pad,b,lw-pad*2,hh-b*2,w*.088,'x');
+  fitLines(g,[t[0]],lw+pad,b,w-lw-pad*2,hh-b*2,w*.088,true,.9);
+  fitLines(g,t.slice(1).filter(Boolean),pad,hh+pad,w-pad*2,h-hh-pad*2,w*.135);
+  g.restore();
+}
+/* 台帳の画面の写真に看板を重ねる。文字が変わったものだけ描き直す */
+function drawBoards(){
+  $$('#pages [data-a=board]').forEach(b=>{b.textContent=at(b.dataset.k).s.bd?'看板を編集':'看板を付ける'});
+  $$('#pages [data-b]').forEach(c=>{
+    const {p,j,s}=at(c.dataset.b),d=dims.get(s.photo);c.hidden=!s.bd||!d;if(c.hidden)return;
+    const k=Math.min(4/d[0],3/d[1]),W=d[0]*k,H=d[1]*k,r=boardRect(W,H,s.bd),t=boardText(p,j),key=JSON.stringify([t,cfg.boardName]);
+    c.style.left=((4-W)/2+r.x)/4*100+'%';c.style.top=((3-H)/2+r.y)/3*100+'%';c.style.width=r.w/4*100+'%';c.style.height=r.h/3*100+'%';
+    if(c.dataset.key===key)return;c.dataset.key=key;c.width=240;c.height=Math.round(240*BH);drawBoard(c.getContext('2d'),0,0,240,t);
+  });
+}
+/* この大きさ・位置を、これから撮る写真（次の台帳も）の基準にする */
+function setBoard({x,y,w}){Object.assign(L.board,{x,y,w,set:true});cfg.board={...cfg.board,x,y,w};saveCfg();touch()}
+
+/* ===== 看板を見ながら撮る画面・看板の編集画面 ===== */
+let V=null; // mode：live=カメラ still=撮った直後の確認 edit=撮影済みの写真の看板を編集
+const canLive=()=>cfg.camera==='live'&&!!navigator.mediaDevices?.getUserMedia;
+/* 撮影を始める。t=写真を入れる枠、cont=続けて撮れるか */
+function shoot(t,cont){
+  if(!L.board.on||!canLive()){$('#cam').multiple=false;return pick($('#cam'),t)}
+  openView({mode:'live',cont});aim(t);startCam();
+}
+/* どの枠に入れる写真かを決め、看板をその内容に合わせる */
+function aim(t){
+  const p=L.pages[t.i]||newPageHere(),s=p.slots[t.j],{x,y,w}=s.bd||L.board;
+  Object.assign(V,{t,p,j:t.j,bd:{on:true,x,y,w},bt:s.bt?[...s.bt]:null,def:!L.board.set,mode:'live'});V.src?.remove();V.src=null;
+  $('#v-h').textContent=`${L.pages[t.i]?pageLabel(p):'新しいページ'}　${val(p,t.j,'cap')}`;paintView();
+}
+async function editBoard(k){
+  const {p,i,j,s}=at(k),r=await dbGet('photos',s.photo);if(!r)return toast('写真が見つかりません。');
+  const u=URL.createObjectURL(new Blob([r.buf],{type:'image/jpeg'}));let im;try{im=await loadImg(u)}finally{URL.revokeObjectURL(u)}
+  const {x,y,w}=s.bd||L.board;openView({mode:'edit',t:{i,j},p,j,bd:{on:true,x,y,w},bt:s.bt?[...s.bt]:null,def:false,src:im});
+  im.alt='';$('.frm').prepend(im);$('#v-h').textContent=`${pageLabel(p)}　${val(p,j,'cap')}`;paintView();
+}
+function openView(o){
+  document.body.append(toastEl);V=o;
+  $('#camv').innerHTML=`<div class="stg"><video playsinline muted autoplay></video><div class="frm"><canvas class="bdc" aria-label="看板（指で動かせます）"></canvas></div><div class="vmsg" id="v-msg" hidden></div></div>
+  <div class="ctl"><div class="row" style="margin-top:0"><b class="grow" id="v-h"></b><button class="sm" data-a="vclose">閉じる</button></div>
+    <div id="v-main">
+      <div class="row"><label class="ck"><input type="checkbox" id="v-on">看板</label><label class="grow ck" style="white-space:nowrap">大きさ<input type="range" id="v-w" min="${BMIN*100}" max="${BMAX*100}" step="1"></label><button class="sm" data-a="vtext">文字</button></div>
+      <label class="ck"><input type="checkbox" id="v-def"><span>${o.mode==='edit'?'ほかの写真の看板も、この大きさ・位置にそろえる':'この大きさ・位置を、これから撮る写真にも使う'}</span></label>
+      <div data-m="live"><label class="ck" id="v-zl" hidden>ズーム<input type="range" id="v-z"></label>
+        <div class="row"><button class="sm" id="v-rot" data-a="vrot">横にして撮る</button><button class="sm" id="v-torch" data-a="vtorch" aria-pressed="false" hidden>ライト</button><button class="sm" data-a="vnative">スマホのカメラで撮る</button></div>
+        <button id="v-shut" data-a="vshut" aria-label="撮影" disabled></button></div>
+      <div data-m="still"><div class="row"><button data-a="vretry">撮り直す</button><button class="pri grow" data-a="vuse">この写真を使う</button></div>${o.cont?'<button style="width:100%;margin-top:6px" data-a="vnext">使って、続けて次を撮る</button>':''}</div>
+      <div data-m="edit"><div class="row"><button class="pri grow" data-a="vsave">保存</button><button data-a="vclose">やめる</button></div></div>
+    </div>
+    <div id="v-text" hidden>${[cfg.boardName,'1行目','2行目','3行目','4行目'].map((n,i)=>`<div class="row"><label for="v-t${i}" style="width:62px;margin:0">${esc(n)}</label><input class="grow" id="v-t${i}" data-bt="${i}" style="color:var(--ink)" autocomplete="off"></div>`).join('')}
+      <p style="font-size:13px;margin:8px 0 0">この写真の看板だけが変わります。台帳の文字は変わりません。</p>
+      <div class="row"><button class="pri grow" data-a="vtextok">決定</button><button data-a="vtextauto">自動の文字に戻す</button></div></div>
+  </div>`;
+  const v=$('#camv video');v.onloadedmetadata=v.onresize=()=>paintView();
+  const c=$('.bdc');let d=null;
+  c.onpointerdown=e=>{e.preventDefault();c.setPointerCapture(e.pointerId);d={id:e.pointerId,x:e.clientX,y:e.clientY,bx:V.bd.x,by:V.bd.y}};
+  c.onpointermove=e=>{if(!d||e.pointerId!==d.id||!V?.box)return;
+    let dx=e.clientX-d.x,dy=e.clientY-d.y;if(V.box.rot)[dx,dy]=[dy,-dx]; // 画面を横に使っているときは向きを読み替える
+    const {W,H}=V.box,r=boardRect(W,H,V.bd),lim=(b,m,f)=>f>1?Math.min(1,Math.max(0,b+m/f)):b;
+    V.bd.x=lim(d.bx,dx,W-r.w);V.bd.y=lim(d.by,dy,H-r.h);paintView()};
+  c.onpointerup=c.onpointercancel=()=>{d=null};
+  $('#camv').showModal();
+}
+/* 写真（またはカメラの映像）を画面いっぱいに収め、その上に看板を描く */
+function paintView(){
+  if(!V)return;const v=$('#camv video'),live=V.mode==='live';
+  $$('#camv [data-m]').forEach(e=>e.hidden=e.dataset.m!==V.mode);
+  $('#v-on').checked=V.bd.on;$('#v-w').value=V.bd.w*100;$('#v-w').disabled=!V.bd.on;$('#v-def').checked=V.def;$('#v-def').disabled=!V.bd.on;
+  const vw=v.videoWidth,vh=v.videoHeight,tall=vh>vw,rot=live?cfg.camRot&&tall:!!V.rot;
+  v.hidden=!live;$('#v-shut').disabled=!live||!vw||!V.stream;$('#v-rot').hidden=!tall;$('#v-rot').setAttribute('aria-pressed',!!cfg.camRot);
+  const iw=live?(rot?vh:vw):(V.src.naturalWidth||V.src.width),ih=live?(rot?vw:vh):(V.src.naturalHeight||V.src.height),f=$('.frm');
+  f.hidden=!iw;if(!iw){V.box=null;return}
+  const sg=$('.stg'),k=Math.min(sg.clientWidth/(rot?ih:iw),sg.clientHeight/(rot?iw:ih)),W=iw*k,H=ih*k;
+  f.style.width=W+'px';f.style.height=H+'px';f.classList.toggle('rot',rot);if(live){v.style.width=vw*k+'px';v.style.height=vh*k+'px'}
+  V.box={W,H,rot};
+  const c=$('.bdc');c.hidden=!V.bd.on;if(!V.bd.on)return;
+  const r=boardRect(W,H,V.bd),px=Math.max(1,Math.round(r.w*Math.min(3,devicePixelRatio||1))),t=boardText(V.p,V.j,V.bt),key=JSON.stringify([px,t]);
+  c.style.cssText=`left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px`;
+  if(c.dataset.key!==key){c.dataset.key=key;c.width=px;c.height=Math.round(px*BH);drawBoard(c.getContext('2d'),0,0,px,t)}
+}
+async function startCam(){
+  const me=V,v=$('#camv video'),n=V.tok=(V.tok||0)+1,msg=$('#v-msg'),big=+cfg.size>1600;
+  msg.hidden=false;msg.textContent='カメラを準備しています…';
+  let st;
+  try{st=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:big?2560:1920},height:{ideal:big?1920:1440}}})}
+  catch(e){console.warn(e);if(V!==me||V.tok!==n)return;
+    msg.innerHTML=`<div>${e.name==='NotAllowedError'?'カメラの使用が許可されていません。端末やブラウザの設定で、このアプリのカメラを許可してください。':'この画面ではカメラを使えません。'}<br>「スマホのカメラで撮る」でも、写真に看板が入ります。</div>`;return}
+  if(V!==me||V.tok!==n||V.mode!=='live'||document.hidden){st.getTracks().forEach(t=>t.stop());return}
+  V.stream=st;v.srcObject=st;v.play().catch(()=>{});msg.hidden=true;
+  const tr=st.getVideoTracks()[0];tr.onended=()=>{if(V===me&&V.stream===st){stopCam();if(V.mode==='live'&&!document.hidden)startCam()}};
+  let cap={};try{cap=tr.getCapabilities?.()||{}}catch(e){}
+  $('#v-torch').hidden=!cap.torch;$('#v-torch').setAttribute('aria-pressed',false);
+  const z=$('#v-z');$('#v-zl').hidden=!(cap.zoom?.max>cap.zoom?.min);
+  if(cap.zoom){const mx=Math.min(cap.zoom.max,8);z.min=cap.zoom.min;z.max=mx;z.step=cap.zoom.step||.1;z.value=tr.getSettings().zoom||1}
+  paintView();
+}
+function stopCam(){if(!V)return;V.tok=(V.tok||0)+1;V.stream?.getTracks().forEach(t=>{t.onended=null;t.stop()});V.stream=null;const v=$('#camv video');if(v)v.srcObject=null}
+const camSet=o=>V.stream.getVideoTracks()[0].applyConstraints({advanced:[o]});
+/* 映像の今の1コマを写真にする。看板は写真に焼き付けず、重ねて表示・出力する（後から直せるように） */
+function shutter(){
+  const v=$('#camv video'),w=v.videoWidth,h=v.videoHeight,rot=cfg.camRot&&h>w,c=document.createElement('canvas');if(!w||!V.stream)return;
+  c.width=rot?h:w;c.height=rot?w:h;const g=c.getContext('2d');if(rot)g.setTransform(0,-1,1,0,0,w);g.drawImage(v,0,0,w,h);
+  V.src=c;V.rot=rot;V.mode='still';$('.frm').prepend(c);paintView();
+}
+function retry(){V.src?.remove();V.src=null;V.mode='live';paintView();if(!V.stream)startCam()}
+const shotTarget=()=>({...V.t,bd:{...V.bd},bt:V.bt,def:V.def&&V.bd.on});
+async function useShot(next){
+  target=shotTarget();const v=V;if(!await take([V.src],true)||V!==v)return; // 保存できなかったときは、撮った写真を画面に残す
+  if(!next)return closeView();
+  V.rot=false;aim(nextTarget());if(!V.stream)startCam();
+}
+async function saveBoard(){
+  const s=V.p.slots[V.j],all=L.pages.flatMap(p=>p.slots),old=all.map(x=>[x.bd,x.bt]),b={...V.bd},same=V.def&&b.on;
+  await commit(()=>{s.bd=b.on?b:null;s.bt=V.bt;if(same)all.forEach(x=>{if(x.bd&&x!==s)x.bd={...x.bd,x:b.x,y:b.y,w:b.w}})},()=>all.forEach((x,i)=>{[x.bd,x.bt]=old[i]}));
+  if(same)setBoard(b);
+  closeView();refresh();toast(same?'看板を保存し、ほかの写真の大きさ・位置もそろえました。':'看板を保存しました。');
+}
+const dropShot=()=>V?.mode!=='still'||confirm('撮った写真は保存されていません。保存せずに閉じますか？');
+$('#camv').addEventListener('cancel',e=>{if(busy||!dropShot())e.preventDefault()});
+/* 閉じた直後に次の撮影を始めても混ざらないよう、片付けはその場で済ませる */
+function closeView(){document.body.append(toastEl);stopCam();V=null;const d=$('#camv');d.innerHTML='';if(d.open)d.close()}
+$('#camv').addEventListener('close',()=>{if(!$('#camv').open)closeView()});
+addEventListener('resize',()=>paintView());
+/* 別のアプリに切り替えたらカメラを止め、戻ったら動かし直す */
+document.addEventListener('visibilitychange',()=>{if(!V||V.mode==='edit')return;if(document.hidden)stopCam();else if(V.mode==='live'&&!V.stream)startCam()});
+
 /* ===== 同じ台帳を2つの画面で開いたとき ===== */
 /* 古い内容で上書きして写真が消えるのを防ぐため、後から開いたほうだけを残す */
 const bc='BroadcastChannel' in window?new BroadcastChannel('shashin-daicho'):null;
 if(bc)bc.onmessage=async e=>{if(!L||L.id!==e.data)return;
-  dirty=false;L=null;busy=false;if($('#dlg').open)$('#dlg').close();
+  dirty=false;L=null;busy=false;if($('#dlg').open)$('#dlg').close();if($('#camv').open)closeView();
   await home();toast('この台帳は別の画面で開かれたため、こちらは閉じました。',8000)};
 
 /* ===== 操作 ===== */
 document.addEventListener('input',e=>{
   const el=e.target,d=el.dataset;if(!L)return;
+  if(V){
+    if(el.id==='v-w'){V.bd.w=+el.value/100;paintView()}
+    else if(el.id==='v-z')camSet({zoom:+el.value}).catch(()=>{});
+    else if(d.bt){const a=boardAuto(V.p,V.j),t=V.bt||[null,null,null,null,null];t[+d.bt]=el.value===a[+d.bt]?null:el.value;V.bt=t.every(x=>x===null)?null:t;paintView()}
+    return}
+  if(el.id==='b-free'){L.board.free=el.value;touch();refresh();return}
   if(d.c){if(d.c==='place')L.place[+d.i]=el.value;else L[d.c]=el.value;touch();refresh()}
   else if(d.v){const {p,j,s}=at(d.k);let v=el.value;
     const h=inherited(p,j,d.v),b0=sheetName(p);
@@ -480,6 +688,9 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',e=>{
   const id=e.target.id,v=e.target.value;if(!L)return;
+  if(id==='v-on'){V.bd.on=e.target.checked;paintView();return}
+  if(id==='v-def'){V.def=e.target.checked;return}
+  if(id==='b-on'||id==='b-alb'){const k=id.slice(2);L.board[k]=e.target.checked;cfg.board={...cfg.board,[k]:e.target.checked};saveCfg();touch();return}
   if(id==='proot'){cfg.photoRoot=v;saveCfg();$('#rd').textContent='';ready=null;return} // 端末に覚えるので、次の台帳でも同じになる
   if(id==='mode'){L.mode=v;touch();refresh()}
   else if(busy&&(id==='split'||id==='sheet')){toast('処理中です。少しお待ちください。');e.target.value=id==='split'?L.split:$('#sheet option[selected]').value}
@@ -537,9 +748,22 @@ document.addEventListener('click',async e=>{
     case 'edit':{const p=L.pages[pi];if(!opened.delete(p.id))opened.add(p.id);drawPages();$('#p-'+p.id).scrollIntoView();break}
     case 'newsheet':sheetDialog();break;
     case 'addsheet':addSheet();break;
-    case 'shoot':pick($('#cam'),nextTarget());break;
+    case 'shoot':shoot(nextTarget(),true);break;
+    case 'board':await editBoard(k);break;
+    case 'vclose':if(dropShot())closeView();break;
+    case 'vshut':shutter();break;
+    case 'vretry':retry();break;
+    case 'vuse':await useShot(false);break;
+    case 'vnext':await useShot(true);break;
+    case 'vsave':await saveBoard();break;
+    case 'vrot':cfg.camRot=!cfg.camRot;saveCfg();paintView();break;
+    case 'vtorch':{const on=b.getAttribute('aria-pressed')!=='true';await camSet({torch:on});b.setAttribute('aria-pressed',on);break}
+    case 'vnative':stopCam();paintView();$('#v-msg').hidden=false;$('#v-msg').innerHTML='<button data-a="vlive">この画面のカメラに戻る</button>';$('#cam').multiple=false;pick($('#cam'),shotTarget());break;
+    case 'vlive':startCam();break;
+    case 'vtext':case 'vtextauto':if(a==='vtextauto')V.bt=null;boardText(V.p,V.j,V.bt).forEach((t,i)=>{$('#v-t'+i).value=t});$('#v-main').hidden=true;$('#v-text').hidden=false;paintView();break;
+    case 'vtextok':$('#v-text').hidden=true;$('#v-main').hidden=false;paintView();break;
     case 'album':$('#alb').multiple=true;pick($('#alb'),null);break;
-    case 'shot':case 'pick':{const {i,j}=at(k);const inp=$(a==='shot'?'#cam':'#alb');inp.multiple=false;pick(inp,{i,j});break}
+    case 'shot':case 'pick':{const {i,j}=at(k);if(a==='shot'){shoot({i,j},false);break}$('#alb').multiple=false;pick($('#alb'),{i,j});break}
     case 'copy':clip={f,v:structuredClone(k==='common'?L[f]:val(at(k).p,at(k).j,f))};refresh();toast('コピーしました。入れたい所の「ペースト」を押してください。');break;
     case 'paste':if(clip&&clip.f===f){const {p,s}=at(k),b0=sheetName(p);s[f]=structuredClone(clip.v);keepCur(p,b0);touch();refresh();toast('ペーストしました。'+moved(p,b0))}break;
     case 'unclip':clip=null;refresh();break;
@@ -551,8 +775,8 @@ document.addEventListener('click',async e=>{
     case 'delp':{const p=L.pages[pi];if(!confirm(`${pageLabel(p)}を写真ごと削除します。元に戻せません。よろしいですか？`))return;
       const old=L.pages.slice(),cur0=L.cur,k0=norm(sheetName(p)); // 画面のページ番号とデータがずれないよう、変えたらすぐ描き直す
       await commit(()=>{L.pages.splice(pi,1);if(!L.pages.length)L.pages.push(newPage());if(cur0===p.id)L.cur=(L.pages.find(x=>norm(sheetName(x))===k0)||L.pages[0]).id;drawPages()},()=>{L.pages=old;L.cur=cur0;drawPages()});for(const s of p.slots)if(s.photo)await dropPhoto(s.photo);break}
-    case 'swap':{const [x,y]=L.pages[pi].slots;[x.photo,y.photo]=[y.photo,x.photo];touch();drawPages();break}
-    case 'delph':{const {s}=at(k);if(!confirm('この写真を削除します。元に戻せません。よろしいですか？'))return;const o=s.photo;await commit(()=>{s.photo=null;drawPages()},()=>{s.photo=o;drawPages()});await dropPhoto(o);break}
+    case 'swap':{const [x,y]=L.pages[pi].slots;for(const f of ['photo','bd','bt'])[x[f],y[f]]=[y[f],x[f]];touch();drawPages();break}
+    case 'delph':{const {s}=at(k);if(!confirm('この写真を削除します。元に戻せません。よろしいですか？'))return;const o=s.photo,{bd,bt}=s;await commit(()=>{s.photo=s.bd=s.bt=null;drawPages()},()=>{Object.assign(s,{photo:o,bd,bt});drawPages()});await dropPhoto(o);break}
     case 'mk':await make(b.dataset.t);break;
     case 'save':download(ready);break;
     case 'savemail':download(mail.files[+b.dataset.n]);break;
@@ -577,13 +801,17 @@ function settings(){
   <div class="fld"><label for="s-sheet">エクセルのシート名</label><input id="s-sheet" value="${esc(cfg.sheet)}"></div>
   <div class="fld"><label for="s-file">ファイル名</label><input id="s-file" value="${esc(cfg.file)}"><p class="note">{件名} {場所} {日付} が台帳の内容に置き換わります。</p></div>
   <div class="fld"><label for="s-photoName">写真のファイル名（まとめて保存するとき）</label><input id="s-photoName" value="${esc(cfg.photoName)}"><p class="note">{建屋} {部屋} {位置} {施設} {見出し} {日付} が使えます。同じ名前になる写真には _2、_3 が付きます。</p></div>
+  <div class="fld"><label for="s-camera">看板を入れて撮るときのカメラ</label><select id="s-camera">${o('live','看板を見ながら撮る',cfg.camera)}${o('native','スマホのカメラで撮ってから看板を入れる',cfg.camera)}</select></div>
+  <div class="fld"><label for="s-boardName">看板の左上の文字</label><input id="s-boardName" value="${esc(cfg.boardName)}"></div>
+  <div class="fld"><span class="lb">看板の1〜4行目</span>${cfg.boardLines.map((v,i)=>`<input data-bl="${i}" value="${esc(v)}" aria-label="看板の${i+1}行目" style="margin-bottom:6px">`).join('')}<p class="note">{施設} {棟} {階} {部屋} {位置} {見出し} {作業}（作業内容の1行目） {日付} {自由}（共通の内容の「看板の3行目」）が使えます。</p></div>
   <div class="fld"><label for="s-mailSubj">メールの件名</label><input id="s-mailSubj" value="${esc(cfg.mailSubj)}"></div>
   <div class="fld"><label for="s-mailBody">メールの本文</label><textarea id="s-mailBody" rows="3">${esc(cfg.mailBody)}</textarea></div>
   <div class="row" style="margin-top:16px"><button class="pri grow" data-a="cfgsave">保存</button><button data-a="close">やめる</button><button data-a="cfgreset">初期値に戻す</button></div><p class="note">版：${VER}</p>`;
   $('#dlg').showModal();
 }
 async function saveSettings(){
-  for(const k of ['size','fit','dateFmt','capB','capA','sheet','file','photoName','mailSubj','mailBody'])cfg[k]=$('#s-'+k).value.trim()||DEFAULTS[k];
+  for(const k of ['size','fit','dateFmt','capB','capA','sheet','file','photoName','camera','boardName','mailSubj','mailBody'])cfg[k]=$('#s-'+k).value.trim()||DEFAULTS[k];
+  cfg.boardLines=$$('[data-bl]').map(x=>x.value.trim());
   cfg.size=+cfg.size;$$('[data-sl]').forEach(x=>cfg.labels[+x.dataset.sl]=x.value.trim()||DEFAULTS.labels[+x.dataset.sl]);
   saveCfg();$('#dlg').close();if(L){await flush();await editor()}else await home();toast('設定を保存しました。');
 }
@@ -633,14 +861,17 @@ async function makeMail(rd,prog){
     ${sh?`<button class="pri" style="width:100%" data-a="sharemail">メールで送る</button><p class="note">次の画面で「メール」を選ぶと、2つとも添付された状態で開きます。宛先を入れて送ってください。</p>`
     :`<p>この端末では自動で添付できないため、次の順に進めてください。</p><div style="display:grid;gap:8px"><button data-a="savemail" data-n="0">1. PDFを保存</button><button data-a="savemail" data-n="1">2. エクセルを保存</button><button data-a="openmail">3. メールを開く</button></div><p class="note">開いたメールに、保存した2つのファイル（「ダウンロード」の中）を添付して送ってください。</p>`}`;
 }
-/* 出力に使う写真を読む。light のときは長辺1000pxに縮める（印刷で約230dpi） */
-async function getPhoto(id){
-  const r=await dbGet('photos',id);if(!r||!light)return r;
+/* 出力に使う写真を読み、看板を写し込む。light のときは長辺1000pxに縮める（印刷で約230dpi）。
+   frame=true は台帳の枠に入れる写真。枠いっぱいに入れる設定では端が切れるため、切れない範囲に看板を置く */
+async function getPhoto(p,j,frame){
+  const s=p.slots[j],r=await dbGet('photos',s.photo);if(!r||!(light||s.bd))return r;
   const u=URL.createObjectURL(new Blob([r.buf],{type:'image/jpeg'}));
   try{
-    const im=await loadImg(u),k=Math.min(1,1000/Math.max(r.w,r.h)),c=document.createElement('canvas');c.width=Math.round(r.w*k);c.height=Math.round(r.h*k);
-    const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(im,0,0,c.width,c.height);const buf=await toJpeg(c,.7);
-    return buf.byteLength<r.buf.byteLength?{w:c.width,h:c.height,buf}:r;
+    const im=await loadImg(u),k=light?Math.min(1,1000/Math.max(r.w,r.h)):1,c=document.createElement('canvas'),W=c.width=Math.round(r.w*k),H=c.height=Math.round(r.h*k);
+    const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(im,0,0,W,H);
+    if(s.bd){const [cx,cy]=frame?place(r.w,r.h,302,255).crop:[0,0],q=boardRect(W*(1-2*cx),H*(1-2*cy),s.bd);drawBoard(g,W*cx+q.x,H*cy+q.y,q.w,boardText(p,j))}
+    const buf=await toJpeg(c,light?.7:.9);c.width=c.height=0;
+    return s.bd||buf.byteLength<r.buf.byteLength?{w:W,h:H,buf}:r;
   }finally{URL.revokeObjectURL(u)}
 }
 async function make(t){
@@ -715,13 +946,13 @@ function photoNames(){
       const base=cfg.photoName.replace(/\{(?:施設|建屋|部屋|位置|見出し|日付)\}/g,x=>safe(m[x])).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').replace(/_{2,}/g,'_').replace(/^[_. ]+|[_. ]+$/g,'').slice(0,90)||'写真';
       const dir=root+'/'+(safe(b)||'建屋名なし');let n=no.get(k),f;
       do{f=dir+'/'+base+(n>1?'_'+n:'')+'.jpg';n++}while(used.has(norm(f)));
-      used.add(norm(f));out.push([f,s.photo])}
+      used.add(norm(f));out.push([f,s.photo,p,j])}
   }
   return out;
 }
 async function makePhotos(prog){
   const a=photoNames(),files=[];
-  for(const [i,[f,id]] of a.entries()){const r=await dbGet('photos',id);if(r)files.push([f,r.buf]);prog(i+1,a.length)}
+  for(const [i,[f,,p,j]] of a.entries()){const r=await getPhoto(p,j);if(r)files.push([f,r.buf]);prog(i+1,a.length)}
   return zip(files);
 }
 
@@ -730,6 +961,7 @@ async function makeBackup(prog){
   const files=[],map={},led=structuredClone(L);let n=0;
   // 見出しの初期設定を変えている場合は、PC側の設定に左右されないよう書き込んでおく
   led.pages.forEach(p=>p.slots.forEach((s,j)=>{const c=j?'capA':'capB';if(s.cap===null&&cfg[c]!==DEFAULTS[c])s.cap=cfg[c]}));
+  if(String(cfg.boardLines)!==String(DEFAULTS.boardLines))led.pages.forEach((p,i)=>p.slots.forEach((s,j)=>{if(s.bd)s.bt=boardText(L.pages[i],j)}));
   for(const [i,p] of L.pages.entries())for(const [j,s] of p.slots.entries())if(s.photo){const r=await dbGet('photos',s.photo);if(!r)continue;
     const nm=`${String(i+1).padStart(3,'0')}-${j+1}.jpg`;map[s.photo]={file:nm,w:r.w,h:r.h};files.push([nm,r.buf]);prog(++n,L.pages.length*2)}
   files.unshift(['daicho.json',JSON.stringify({app:'shashin-daicho',v:1,ledger:led,photos:map})]);
@@ -742,11 +974,13 @@ $('#imp').onchange=async e=>{
     const m=await unzip(await f.arrayBuffer()),js=m.get('daicho.json');if(!js)throw new Error('写真台帳のデータではありません');
     const d=JSON.parse(new TextDecoder().decode(js));if(d.app!=='shashin-daicho')throw new Error('写真台帳のデータではありません');
     // 決まった項目だけを取り出し、必ず新しい台帳として追加する（既存の台帳は上書きしない）
-    const S=v=>typeof v==='string'?v:'',P=v=>Array.isArray(v)?[0,1,2,3].map(i=>S(v[i])):null,N=v=>typeof v==='string'?v:null,o=d.ledger;
+    const S=v=>typeof v==='string'?v:'',P=v=>Array.isArray(v)?[0,1,2,3].map(i=>S(v[i])):null,N=v=>typeof v==='string'?v:null,o=d.ledger,
+      num=(v,a,b,z)=>Number.isFinite(v)?Math.min(b,Math.max(a,v)):z,B=b=>({x:num(b.x,0,1,0),y:num(b.y,0,1,1),w:num(b.w,BMIN,BMAX,DEFAULTS.board.w)}),ob=o.board;
     const l={...newLedger(),title:S(o.title),title2:S(o.title2),date:isDate(o.date)?o.date:'',place:P(o.place)||['','','',''],work:S(o.work),mode:['pair','before','after'].includes(o.mode)?o.mode:'pair',split:SPLITS.includes(o.split)?o.split:'',pages:[]};
+    if(ob&&typeof ob==='object')l.board={on:!!ob.on,alb:!!ob.alb,...B(ob),set:!!ob.set,free:S(ob.free)};
     const recs=[];
-    for(const p of o.pages){const q=newPage();for(const j of [0,1]){const s=p.slots[j]||{},t=q.slots[j];t.date=isDate(s.date)||s.date===''?s.date:null;t.place=Array.isArray(s.place)?[0,1,2,3].map(i=>N(s.place[i])):null;t.work=N(s.work);t.cap=N(s.cap);
-      const i=s.photo&&d.photos[s.photo],b=i&&m.get(i.file);if(b){const im=await thumbOf(b);const id=uid();recs.push({id,lid:l.id,...im,buf:b});t.photo=id}}l.pages.push(q)}
+    for(const p of o.pages){const q=newPage();for(const j of [0,1]){const s=p.slots[j]||{},t=q.slots[j];t.date=isDate(s.date)||s.date===''?s.date:null;t.place=Array.isArray(s.place)?[0,1,2,3].map(i=>N(s.place[i])):null;t.work=N(s.work);t.cap=N(s.cap);t.bt=Array.isArray(s.bt)?[0,1,2,3,4].map(i=>N(s.bt[i])):null;
+      const i=s.photo&&d.photos[s.photo],b=i&&m.get(i.file);if(b){const im=await thumbOf(b);const id=uid();recs.push({id,lid:l.id,...im,buf:b});t.photo=id;if(s.bd&&typeof s.bd==='object')t.bd={on:true,...B(s.bd)}}}l.pages.push(q)}
     if(!l.pages.length)l.pages.push(newPage());
     await tx(['ledgers','photos'],'readwrite',t=>{recs.forEach(r=>t.objectStore('photos').put(r));t.objectStore('ledgers').put(l)});
     await home();toast(`「${l.title||'工事件名なし'}」を読み込みました。`);
@@ -776,7 +1010,7 @@ async function makeXlsx(prog){
       rows+=`<row r="${r}" ht="15" customHeight="1">`+st.map((s,c)=>{const v=cell[(i+1)+'.'+c];if(s<0&&!v)return '';const a=`r="${'ABCDEF'[c]}${r}" s="${Math.max(s,0)}"`;return !v?`<c ${a}/>`:'n' in v?`<c ${a}><v>${v.n}</v></c>`:`<c ${a} t="s"><v>${v.s}</v></c>`}).join('')+'</row>'});
     merges.push(...TPL.merges.map(m=>m.replace(/\d+/g,x=>+x+o)));
     if(pi<sh.pages.length-1)brk+=`<brk id="${o+57}" max="5" man="1"/>`;
-    for(const j of [0,1]){const id=p.slots[j].photo,r=id&&await getPhoto(id);if(!r)continue;n++;m++;
+    for(const j of [0,1]){const r=p.slots[j].photo&&await getPhoto(p,j,true);if(!r)continue;n++;m++;
       const q=place(r.w,r.h,302,255),E=v=>Math.round(v*12700),[cx,cy]=q.crop.map(v=>Math.round(v*100000));
       media.push([`xl/media/image${n}.jpg`,r.buf]);rels+=`<Relationship Id="rId${m}" Type="${R}/image" Target="../media/image${n}.jpg"/>`;
       pics+=`<xdr:oneCellAnchor><xdr:from><xdr:col>1</xdr:col><xdr:colOff>${E(q.x)}</xdr:colOff><xdr:row>${o+j*29+4}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="${E(q.w)}" cy="${E(q.h)}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${m+1}" name="写真 ${m}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId${m}"/>${cx||cy?`<a:srcRect l="${cx}" t="${cy}" r="${cx}" b="${cy}"/>`:''}<a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${E(q.w)}" cy="${E(q.h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`}
@@ -826,7 +1060,7 @@ async function makePdf(prog){
     let T='',S='';const xo=new Set(),Y=r=>PGH-(PY+(r-1)*RH); // 行 r の上端
     const img=(id,x,y,w,h)=>{xo.add(id);return `q ${f(w)} 0 0 ${f(h)} ${f(x)} ${f(y)} cm /I${id} Do Q\n`};
     for(const j of [0,1]){
-      const o=j*29,re=p.slots[j].photo&&await getPhoto(p.slots[j].photo);
+      const o=j*29,re=p.slots[j].photo&&await getPhoto(p,j,true);
       for(let [r,c,t,span,k] of texts(p,j)){
         if(k==='date')t=fmtDate(t);if(!t)continue;t=t.replace(/[\x00-\x1f]/g,' ');
         const cap=k==='cap',lab=k==='label',x0=PX[c],x1=cap?PX[2]:PX[c+span],size=cap?13.2:lab?11.4:9.72,m=await textImg(t,size,x1-x0-3.5);
