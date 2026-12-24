@@ -197,7 +197,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,9);
 const p2=n=>String(n).padStart(2,'0');
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`};
-const VER='9560b4ac92';
+const VER='c3549ad17b';
 let toastT;const toastEl=$('#toast');
 /* 出力・設定の画面が開いているときは、その中に出さないと後ろに隠れる */
 function toast(m,ms=2600){const t=toastEl;($('#camv[open] .cw')||$('#dlg[open]')||document.body).append(t);t.textContent=m;t.hidden=false;clearTimeout(toastT);if(ms)toastT=setTimeout(()=>t.hidden=true,ms)}
@@ -741,12 +741,35 @@ function planList(){
 /* ----- 図面の読み込み ----- */
 const PLAN_PX=15e6,PLAN_SIDE=8000; // 図面の細かさの上限（iPhoneで扱える画像の大きさに収める）
 let pdfLib=null;
+/* PDFを開く部品を、圏外でも使えるように端末へ控える。アプリの更新と一緒に入れると、失敗したときに更新ごと止まるため、
+   アプリを開いた後に少しずつ入れる。途中で切れても、次に開いたとき（電波が戻ったとき）に続きから入れる */
+const PDF_PARTS={"name":"daichopdf-6.5.438","files":["pdf.min.mjs","pdf.worker.min.mjs","wasm/jbig2.wasm","wasm/openjpeg.wasm","wasm/qcms_bg.wasm","standard_fonts/FoxitSymbol.pfb","standard_fonts/FoxitDingbats.pfb","cmaps/78-EUC-H.bcmap","cmaps/78-EUC-V.bcmap","cmaps/78-H.bcmap","cmaps/78-RKSJ-H.bcmap","cmaps/78-RKSJ-V.bcmap","cmaps/78-V.bcmap","cmaps/78ms-RKSJ-H.bcmap","cmaps/78ms-RKSJ-V.bcmap","cmaps/83pv-RKSJ-H.bcmap","cmaps/90ms-RKSJ-H.bcmap","cmaps/90ms-RKSJ-V.bcmap","cmaps/90msp-RKSJ-H.bcmap","cmaps/90msp-RKSJ-V.bcmap","cmaps/90pv-RKSJ-H.bcmap","cmaps/90pv-RKSJ-V.bcmap","cmaps/Add-H.bcmap","cmaps/Add-RKSJ-H.bcmap","cmaps/Add-RKSJ-V.bcmap","cmaps/Add-V.bcmap","cmaps/Adobe-Japan1-0.bcmap","cmaps/Adobe-Japan1-1.bcmap","cmaps/Adobe-Japan1-2.bcmap","cmaps/Adobe-Japan1-3.bcmap","cmaps/Adobe-Japan1-4.bcmap","cmaps/Adobe-Japan1-5.bcmap","cmaps/Adobe-Japan1-6.bcmap","cmaps/Adobe-Japan1-UCS2.bcmap","cmaps/EUC-H.bcmap","cmaps/EUC-V.bcmap","cmaps/Ext-H.bcmap","cmaps/Ext-RKSJ-H.bcmap","cmaps/Ext-RKSJ-V.bcmap","cmaps/Ext-V.bcmap","cmaps/H.bcmap","cmaps/Hankaku.bcmap","cmaps/Hiragana.bcmap","cmaps/Katakana.bcmap","cmaps/NWP-H.bcmap","cmaps/NWP-V.bcmap","cmaps/RKSJ-H.bcmap","cmaps/RKSJ-V.bcmap","cmaps/Roman.bcmap","cmaps/UniJIS-UCS2-H.bcmap","cmaps/UniJIS-UCS2-HW-H.bcmap","cmaps/UniJIS-UCS2-HW-V.bcmap","cmaps/UniJIS-UCS2-V.bcmap","cmaps/UniJIS-UTF16-H.bcmap","cmaps/UniJIS-UTF16-V.bcmap","cmaps/UniJIS-UTF32-H.bcmap","cmaps/UniJIS-UTF32-V.bcmap","cmaps/UniJIS-UTF8-H.bcmap","cmaps/UniJIS-UTF8-V.bcmap","cmaps/UniJIS2004-UTF16-H.bcmap","cmaps/UniJIS2004-UTF16-V.bcmap","cmaps/UniJIS2004-UTF32-H.bcmap","cmaps/UniJIS2004-UTF32-V.bcmap","cmaps/UniJIS2004-UTF8-H.bcmap","cmaps/UniJIS2004-UTF8-V.bcmap","cmaps/UniJISPro-UCS2-HW-V.bcmap","cmaps/UniJISPro-UCS2-V.bcmap","cmaps/UniJISPro-UTF8-V.bcmap","cmaps/UniJISX0213-UTF32-H.bcmap","cmaps/UniJISX0213-UTF32-V.bcmap","cmaps/UniJISX02132004-UTF32-H.bcmap","cmaps/UniJISX02132004-UTF32-V.bcmap","cmaps/V.bcmap","cmaps/WP-Symbol.bcmap"]}; // {name:控えの名前, files:[部品]}
+let keeping=null;
+/* 圏外で部品が足りないために開けなかったときは、そのことを伝える */
+async function noParts(){
+  if(!PDF_PARTS||!window.caches)return;const a=await pdfLack().catch(()=>[]);if(!a.length)return;
+  if(!await fetch(pdfUrl(a[0]),{cache:'no-store'}).then(r=>r.ok,()=>false))throw new Error('PDFを開く部品がまだ入っていません。電波のある所でもう一度お試しください');
+}
+const pdfLack=async()=>{const c=await caches.open(PDF_PARTS.name),a=await Promise.all(PDF_PARTS.files.map(f=>c.match(pdfUrl(f)).then(r=>r?null:f)));return a.filter(Boolean)};
+function keepPdf(){
+  if(!PDF_PARTS||!window.caches||!location.protocol.startsWith('http'))return Promise.resolve(false);
+  return keeping||=(async()=>{
+    const c=await caches.open(PDF_PARTS.name);let q=await pdfLack();
+    for(let n=0;q.length&&n<4;n++,q=await pdfLack()){if(n)await new Promise(k=>setTimeout(k,1500*n)); // 入らなかった分だけ、少し待ってやり直す
+    for(let i=0;i<q.length;i+=4){
+      const ok=await Promise.all(q.slice(i,i+4).map(async f=>{try{const r=await fetch(pdfUrl(f),{cache:'no-cache'});if(!r.ok)return false;
+        await c.put(pdfUrl(f),new Response(await r.arrayBuffer(),{headers:{'content-type':r.headers.get('content-type')||'application/octet-stream'}}));return true}catch(e){console.warn(f,e);return false}}));
+      if(!ok.some(Boolean))break; // 電波がないときは、残りを続けて試さない
+    }}
+    return !q.length;
+  })().catch(e=>{console.warn(e);return false}).finally(()=>{keeping=null});
+}
 const pdfUrl=f=>new URL('pdfjs/'+f,location.href).href;
-function loadPdfLib(){return pdfLib||=import(pdfUrl('pdf.min.mjs')).then(m=>{m.GlobalWorkerOptions.workerSrc=pdfUrl('pdf.worker.min.mjs');return m}).catch(e=>{pdfLib=null;console.warn(e);throw new Error('この端末ではPDFを開けません。図面を画像（JPEG・PNG）にして読み込んでください')})}
+function loadPdfLib(){return pdfLib||=import(pdfUrl('pdf.min.mjs')).then(m=>{m.GlobalWorkerOptions.workerSrc=pdfUrl('pdf.worker.min.mjs');return m}).catch(async e=>{pdfLib=null;console.warn(e);await noParts();throw new Error('この端末ではPDFを開けません。図面を画像（JPEG・PNG）にして読み込んでください')})}
 async function openPdf(f){
   const m=await loadPdfLib(),task=m.getDocument({data:new Uint8Array(await f.arrayBuffer()),cMapUrl:pdfUrl('cmaps/'),cMapPacked:true,standardFontDataUrl:pdfUrl('standard_fonts/'),wasmUrl:pdfUrl('wasm/'),useSystemFonts:true});
   try{return {task,doc:await task.promise}}
-  catch(e){task.destroy();console.warn(e);throw new Error(e?.name==='PasswordException'?'パスワード付きのPDFは読み込めません':'PDFを開けませんでした')}
+  catch(e){task.destroy();console.warn(e);if(e?.name==='PasswordException')throw new Error('パスワード付きのPDFは読み込めません');await noParts();throw new Error('PDFを開けませんでした')}
 }
 async function pdfCanvas(doc,no,px=PLAN_PX,side=PLAN_SIDE){
   const pg=await doc.getPage(no),v=pg.getViewport({scale:1}),k=Math.min(Math.sqrt(px/(v.width*v.height)),side/Math.max(v.width,v.height)),c=document.createElement('canvas');
@@ -1061,8 +1084,10 @@ function settings(){
   <div class="fld"><span class="lb">看板の1〜4行目</span>${cfg.boardLines.map((v,i)=>`<input data-bl="${i}" value="${esc(v)}" aria-label="看板の${i+1}行目" style="margin-bottom:6px">`).join('')}<p class="note">{施設} {棟} {階} {部屋} {位置} {見出し} {作業}（作業内容） {日付} が使えます。</p></div>
   <div class="fld"><label for="s-mailSubj">メールの件名</label><input id="s-mailSubj" value="${esc(cfg.mailSubj)}"></div>
   <div class="fld"><label for="s-mailBody">メールの本文</label><textarea id="s-mailBody" rows="3">${esc(cfg.mailBody)}</textarea></div>
-  <div class="row" style="margin-top:16px"><button class="pri grow" data-a="cfgsave">保存</button><button data-a="close">やめる</button><button data-a="cfgreset">初期値に戻す</button></div><p class="note">版：${VER}</p>`;
+  <div class="row" style="margin-top:16px"><button class="pri grow" data-a="cfgsave">保存</button><button data-a="close">やめる</button><button data-a="cfgreset">初期値に戻す</button></div><p class="note">版：${VER}<br><span id="pdfst"></span></p>`;
   $('#dlg').showModal();
+  if(PDF_PARTS&&window.caches&&location.protocol.startsWith('http')){const t=$('#pdfst'),say=ok=>{t.textContent='図面のPDF：'+(ok?'圏外でも読み込めます':'圏外用の準備がまだです（電波のある所でしばらく開いてください）')};
+    pdfLack().then(a=>{say(!a.length);if(a.length)keepPdf().then(say)}).catch(e=>console.warn(e))}
 }
 async function saveSettings(){
   for(const k of ['size','fit','dateFmt','capB','capA','sheet','file','photoName','camera','boardName','mailSubj','mailBody'])cfg[k]=$('#s-'+k).value.trim()||DEFAULTS[k];
@@ -1356,6 +1381,7 @@ async function makePdf(prog){
 /* ===== 起動 ===== */
 if(location.protocol.startsWith('http')){const m=document.createElement('link');m.rel='manifest';m.href='manifest.webmanifest';document.head.append(m)}
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(e=>console.warn(e));
+setTimeout(keepPdf,3000);addEventListener('online',()=>keepPdf());
 if(navigator.serviceWorker?.controller)navigator.serviceWorker.addEventListener('controllerchange',()=>toast('アプリが新しくなりました。次に開いたときから使えます。',6000));
 home().catch(e=>{$('#app').innerHTML='<main><div class="card warn">この端末では保存領域を使えないため、起動できませんでした。プライベートブラウズを使っているときは、通常の画面で開き直してください。</div></main>';fail(e,'起動できませんでした')});
 </script>
