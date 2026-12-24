@@ -84,6 +84,7 @@ dialog{border:0;border-radius:12px;padding:18px;width:min(560px,calc(100vw - 24p
 dialog::backdrop{background:#0008}
 dialog h2{margin:0 0 10px;font-size:18px}
 dialog #toast{top:70px;bottom:auto}
+body:has(#pv:not([hidden]))>#toast{top:122px;bottom:auto}
 #toast{position:fixed;left:50%;bottom:220px;width:max-content;transform:translateX(-50%);z-index:20;background:#1c2529;color:#fff;border-radius:8px;padding:10px 16px;max-width:90vw;font-size:15px}
 [hidden]{display:none!important}
 input[type=checkbox]{width:24px;height:24px;min-height:0;margin:0;flex:none;accent-color:var(--main)}
@@ -115,6 +116,37 @@ input[type=range]{padding:0;border:0;background:transparent;min-height:40px;acce
 .wide .ctl{width:300px;max-height:none;padding:6px 12px;padding-right:max(12px,env(safe-area-inset-right),env(safe-area-inset-bottom))}
 .wide .row{margin-top:4px;gap:6px}.wide .sl,.wide .sl input{min-height:30px}.wide .ck:not(.sl){min-height:36px;font-size:14px}
 .wide button.sm{min-height:36px;padding:4px 9px}.wide #v-shut{width:64px;height:64px;margin-top:4px}.wide .foot{padding:2px 0}
+.tabs{grid-template-columns:auto auto auto}.tabs button{padding:6px 4px;font-size:14px}
+#bar.only>div>:not(#clip){display:none}#bar.only #clip{margin:0}
+/* 図面 */
+#pv{position:fixed;left:0;right:0;bottom:0;z-index:4;display:flex;flex-direction:column;background:#c9d3d6}
+.pvb{display:flex;align-items:center;gap:8px;padding:6px 10px;background:#fff;border-bottom:1px solid var(--line)}
+.pvb b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pvb [aria-pressed=true]{background:#ffd966;border-color:#d9a900;font-weight:700}
+.pvw{position:relative;flex:1;min-height:0;overflow:hidden}
+#pvs{position:absolute;inset:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab}
+#pvm{position:absolute;background:#fff;box-shadow:0 1px 6px #0005}
+#pvm img{display:block;width:100%;height:100%;pointer-events:none}
+.pin{position:absolute;min-height:0;padding:0;border:0;border-radius:50%;background:none;aspect-ratio:1;transform:translate(-50%,-50%);pointer-events:none}
+.pin svg{display:block;width:100%;height:100%}
+.pin.on{z-index:1;box-shadow:0 0 0 3px #ffd966,0 0 0 5px #0009}
+.pvh{position:absolute;left:50%;top:12px;transform:translateX(-50%);width:max-content;max-width:90%;padding:8px 14px;border-radius:20px;background:#1c2529;color:#fff;font-size:14px;pointer-events:none}
+.pvz{position:absolute;right:10px;bottom:max(12px,env(safe-area-inset-bottom));display:grid;gap:6px}
+.pvz button{width:48px;padding:0;font-size:20px;box-shadow:0 1px 4px #0004}.pvz button.sm{font-size:13px}
+#pcard{position:absolute;left:8px;right:8px;bottom:max(8px,env(safe-area-inset-bottom));max-height:58%;overflow:auto;margin:0;padding:10px 12px;box-shadow:0 4px 18px #0006;overscroll-behavior:contain}
+#pcard.in{animation:fuwa .28s ease-out}
+#pcard .row{margin-bottom:8px}
+@keyframes fuwa{from{opacity:0;transform:translateY(18px)}}
+@media(prefers-reduced-motion:reduce){#pcard.in{animation:none}}
+@media(min-width:700px),(orientation:landscape){#pcard{left:auto;width:340px;top:8px;bottom:auto;max-height:calc(100% - 16px)}.pvz{right:auto;left:10px}}
+.cols{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px}
+.cols button,.cols input{width:34px;height:34px;min-height:0;padding:0;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 1px #8fa3ab}
+.cols button[aria-pressed=true]{box-shadow:0 0 0 3px var(--ink)}
+.cols input{border-radius:6px;background:#fff}
+.pgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.pgs button{padding:6px;font-size:14px}.pgs button[aria-pressed=true]{background:#ffd966;border-color:#d9a900;font-weight:700}
+.pgs span{display:grid;place-items:center;height:100px;margin-bottom:4px;background:#dde5e8}.pgs canvas{max-width:100%;max-height:100px}
+.foot2{position:sticky;bottom:-18px;margin-top:12px;padding:8px 0;background:#fff}
 .item{display:flex;gap:10px;align-items:center}
 .item b{display:block;overflow-wrap:anywhere}
 </style>
@@ -127,6 +159,7 @@ input[type=range]{padding:0;border:0;background:transparent;min-height:40px;acce
 <!-- capture 付き＝カメラが直接開く / なし＝アルバムから選ぶ -->
 <input type="file" id="cam" accept="image/*" capture="environment" hidden>
 <input type="file" id="alb" accept="image/*" multiple hidden>
+<input type="file" id="pln" accept="image/*,.pdf,application/pdf" hidden>
 <input type="file" id="imp" accept=".zip,application/zip" hidden>
 <script>
 'use strict';
@@ -143,6 +176,7 @@ const DEFAULTS={
   split:'', // シート分け：''=分けない 0=施設名 1=棟・階 1a=棟だけ 2=部屋 3=位置
   board:{on:true,alb:false,x:.015,y:.97,w:.28}, // 看板：on=撮影時に入れる alb=アルバムの写真にも入れる x,y=位置(0〜1) w,h=横幅と高さ(写真の長辺に対する割合。hがなければwに合わせる) f=文字の大きさ(1=標準)
   boardName:'現場名', boardLines:['{棟}','{階}　{部屋}　{位置}','{作業}','{見出し}'], // 看板の左上の文字と、下の枠の1〜4行目
+  pinColor:'#e53935', pinSize:.05, // 図面のアイコンの色と大きさ（図面の長辺に対する割合）。最後に選んだものを次にも使う
   camera:'live', side:true, // side=スマホの画面の向きが縦のままでも、横向きの写真として撮る
   // camera：live=看板を見ながら撮る native=スマホのカメラで撮ってから看板を入れる
   places:['施設名（例：〇〇高等学校）','棟・階（例：1号棟　1階）','部屋（例：EPS）','位置（例：天井）']
@@ -163,7 +197,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,9);
 const p2=n=>String(n).padStart(2,'0');
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`};
-const VER='1db2ca5c58';
+const VER='9560b4ac92';
 let toastT;const toastEl=$('#toast');
 /* 出力・設定の画面が開いているときは、その中に出さないと後ろに隠れる */
 function toast(m,ms=2600){const t=toastEl;($('#camv[open] .cw')||$('#dlg[open]')||document.body).append(t);t.textContent=m;t.hidden=false;clearTimeout(toastT);if(ms)toastT=setTimeout(()=>t.hidden=true,ms)}
@@ -208,7 +242,7 @@ let clip=null;       // コピー中の内容 {f:'place'|'work', v}
 let urls=new Map();  // 写真のサムネイル表示用
 const newSlot=()=>({photo:null,date:null,place:null,work:null,cap:null,bd:null,bt:null}); // bd=看板の位置と大きさ（null=看板なし） bt=看板だけの文字
 const newPage=()=>({id:uid(),slots:[newSlot(),newSlot()]});
-const newLedger=()=>({id:uid(),title:'',title2:'',date:today(),place:['','','',''],work:'',mode:'pair',split:cfg.split||'',board:newBoard(),cur:null,pages:[newPage()],created:Date.now(),updated:Date.now()});
+const newLedger=()=>({id:uid(),title:'',title2:'',date:today(),place:['','','',''],work:'',mode:'pair',split:cfg.split||'',board:newBoard(),plans:[],cur:null,pages:[newPage()],created:Date.now(),updated:Date.now()});
 const newBoard=()=>({...DEFAULTS.board,...cfg.board,set:false}); // set=この台帳で大きさを決めたか
 /* 個別の値がなければ共通の値を使う。作業後の場所・内容は、作業前の個別変更も引き継ぐ */
 function inherited(p,s,f){
@@ -274,7 +308,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty)flus
 /* ===== 画面：一覧 ===== */
 async function home(){
   if(L)await flush(true);
-  L=null;clip=null;freeUrls();
+  closePlan();L=null;clip=null;freeUrls();
   const list=(await dbAll('ledgers')).sort((a,b)=>b.updated-a.updated);
   $('#app').innerHTML=`<header><h1>写真台帳</h1><button data-a="cfg">設定</button></header>
   <main>
@@ -290,6 +324,7 @@ async function home(){
 }
 async function open(id){
   L=await dbGet('ledgers',id);if(!L)return home();
+  L.plans||=[];                              // 図面を使えるようになる前に作った台帳
   L.board||=newBoard();                      // 看板ができる前に作った台帳
   if(!SPLITS.includes(L.split))L.split=''; // シート分けができる前に作った台帳
   try{navigator.storage?.persist?.()}catch(e){}
@@ -305,12 +340,12 @@ async function loadUrls(){
     r.onsuccess=()=>{const c=r.result;if(!c)return ok();dims.set(c.value.id,[c.value.w,c.value.h]);urls.set(c.value.id,URL.createObjectURL(new Blob([c.value.thumb],{type:'image/jpeg'})));c.continue()};r.onerror=()=>ng(r.error)}));
 }
 async function editor(){
-  tab='work';opened.clear();
+  closePlan();tab='work';opened.clear();
   bc?.postMessage(L.id);
   await loadUrls();
   $('#app').innerHTML=`<header><button data-a="home" aria-label="一覧へ戻る">一覧</button><h1 id="ttl"></h1><button data-a="cfg">設定</button><button data-a="out">出力</button></header>
   <main>
-    <div class="tabs" role="tablist"><button role="tab" data-a="tab" data-n="work"></button><button role="tab" data-a="tab" data-n="list"></button></div>
+    <div class="tabs" role="tablist"><button role="tab" data-a="tab" data-n="work"></button><button role="tab" data-a="tab" data-n="list"></button><button role="tab" data-a="tab" data-n="plan"></button></div>
     <details id="common" class="card" ${L.title?'':'open'}><summary>共通の内容（全ページに入ります）</summary>
       <div class="fld"><label for="c-title">${esc(cfg.labels[0])}</label><input id="c-title" data-c="title" value="${esc(L.title)}" autocomplete="off">
         <input data-c="title2" value="${esc(L.title2)}" aria-label="${esc(cfg.labels[0])} 2行目" placeholder="2行目（長いときだけ）" autocomplete="off" style="margin-top:6px"></div>
@@ -327,6 +362,7 @@ async function editor(){
     <div id="pages"></div>
     <button id="addp" style="width:100%" data-a="addp">ページを追加</button>
   </main>
+  <div id="pv" hidden></div>
   <div id="bar"><div>
     <div id="clip" hidden><span class="grow"></span><button class="sm" data-a="unclip">解除</button></div>
     <div class="row" id="shrow" style="margin-bottom:6px" hidden><label for="sheet" style="margin:0">シート</label><select id="sheet" class="grow"></select><button class="sm" data-a="newsheet">新しいシート</button></div>
@@ -337,20 +373,22 @@ async function editor(){
   $('#mode').value=L.mode||'pair';
   drawPages();scrollTo(0,0);
 }
-/* 画面の切り替え：work=撮影中（前後がそろっていないページだけ） list=シート一覧 sheet=選んだシートのページ一覧 */
+/* 画面の切り替え：work=撮影中（前後がそろっていないページだけ） list=シート一覧 sheet=選んだシートのページ一覧
+   plan=図面一覧 pview=図面 pin=図面のアイコンから開いた編集画面 */
 let tab='work';const opened=new Set(); // opened=シートのページ一覧で、編集のために開いているページ
 const full=p=>p.slots.every(s=>s.photo);
-function visible(p){return tab==='work'?!full(p):norm(sheetName(p))===curKey()}
+function visible(p){return tab==='pin'?p.id===pinPage:tab==='work'?!full(p):norm(sheetName(p))===curKey()}
 function compact(p){return tab==='sheet'&&!opened.has(p.id)}
 const cp=(f,k)=>`<button class="sm" data-a="copy" data-f="${f}" data-k="${k}">コピー</button>${k==='common'?'':`<button class="sm" data-a="paste" data-f="${f}" data-k="${k}">ペースト</button>`}`;
 function drawPages(){
-  sortPages();
-  $('#common').hidden=tab!=='work';$('#addp').hidden=tab==='list';
-  if(tab==='list')$('#pages').innerHTML=(L.split===''?'<p class="note">「撮影中」の「共通の内容」で「エクセルのシート分け」を選ぶと、建屋ごとに分かれます。</p>':'')+sheets().map(sheetCard).join('');
+  sortPages();if(tab==='pview'&&!P)tab='plan';
+  $('#common').hidden=tab!=='work';$('#addp').hidden=tab!=='work'&&tab!=='sheet';$('#pv').hidden=tab!=='pview';
+  if(tab==='plan'||tab==='pview')$('#pages').innerHTML=tab==='plan'?planList():'';
+  else if(tab==='list')$('#pages').innerHTML=(L.split===''?'<p class="note">「撮影中」の「共通の内容」で「エクセルのシート分け」を選ぶと、建屋ごとに分かれます。</p>':'')+sheets().map(sheetCard).join('');
   else{
     const ps=L.pages.map((p,i)=>visible(p)?pageHtml(p,i):'').join('');
     $('#pages').innerHTML=tab==='sheet'?`<div class="row" style="margin-bottom:12px"><button class="sm" data-a="tab" data-n="list">← シート一覧</button><h2 class="grow" style="font-size:18px;margin:0;overflow-wrap:anywhere" data-sn></h2></div>${ps}`
-      :ps||'<div class="card"><b>撮影中のページはありません。</b><p class="note">前後がそろったページは「シート一覧」にあります。下のボタンで、次のページを撮影できます。</p></div>';
+      :tab==='pin'?`<div class="row" style="margin-bottom:12px"><button data-a="pback">← 図面に戻る</button></div>${ps}`:ps||'<div class="card"><b>撮影中のページはありません。</b><p class="note">前後がそろったページは「シート一覧」にあります。下のボタンで、次のページを撮影できます。</p></div>';
   }
   refresh();
 }
@@ -360,7 +398,7 @@ function sheetCard(s){
   return `<button class="card shc" data-a="osheet" data-id="${esc(s.pages[0].id)}">${u?`<img alt="" src="${u}">`:'<i></i>'}<span><b>${esc(setName(s))}</b><span class="note">${s.pages.length}ページ・写真${ph.length}枚</span><br>${yet?`<span class="st yet">撮影中 ${yet}ページ</span>`:'<span class="st">すべて撮影済み</span>'}</span>›</button>`;
 }
 function pageHtml(p,i){
-  const c=compact(p),l=esc(pageLabel(p)),sh=tab!=='work';
+  const c=compact(p),l=esc(pageLabel(p)),sh=tab!=='work'&&tab!=='pin';
   return `<section class="card page ${c?'cmp':''}" id="p-${p.id}" data-p="${i}">
     <div class="row" style="margin-bottom:10px"><h2 data-h>${l}</h2>
       ${sh&&!c?`<button class="sm" data-a="up" aria-label="${l}を上へ">上へ</button><button class="sm" data-a="down" aria-label="${l}を下へ">下へ</button>`:''}
@@ -405,12 +443,13 @@ function refresh(){
   $$('#pages [data-a=down]').forEach(b=>{const i=ix(b);b.disabled=keys[i+1]!==keys[i]});
   $$('#pages [data-cap]').forEach(e=>{e.textContent=val(pg(e),+e.dataset.cap,'cap')});
   $$('#pages [data-sum]').forEach(e=>{e.textContent=summary(pg(e))});
-  $$('.tabs button').forEach(b=>{const w=b.dataset.n==='work';b.textContent=w?`撮影中（${L.pages.filter(p=>!full(p)).length}ページ）`:'シート一覧'+(L.split===''?'':`（${g.length}）`);b.setAttribute('aria-selected',w===(tab==='work'))});
+  $$('.tabs button').forEach(b=>{const w=b.dataset.n==='work',pl=b.dataset.n==='plan',at=tab==='work'?'work':['list','sheet'].includes(tab)?'list':'plan';b.textContent=pl?`図面${L.plans.length?`（${L.plans.length}）`:''}`:w?`撮影中（${L.pages.filter(p=>!full(p)).length}ページ）`:'シート一覧'+(L.split===''?'':`（${g.length}）`);b.setAttribute('aria-selected',b.dataset.n===at)});
   $('#shrow').hidden=L.split==='';
   const ck=curKey(),sn=$('#pages [data-sn]');if(sn){const s=g.find(s=>s.k===ck);sn.textContent=`${setName(s)}（${s.pages.length}ページ）`}
   const so=L.split===''?'':g.map(s=>`<option value="${esc(s.pages[0].id)}" ${s.k===ck?'selected':''}>${esc(sheetLabel(s.name))}（${s.pages.length}ページ）</option>`).join('');
   if($('#sheet').dataset.o!==so){$('#sheet').innerHTML=so;$('#sheet').dataset.o=so}
-  drawBoards();
+  const pt=['plan','pview','pin'].includes(tab);$('#bar').hidden=pt&&!(tab==='pin'&&clip);$('#bar').classList.toggle('only',pt); // 図面から撮るときは、次の枠へ進むボタンを出さない
+  drawBoards();if(tab==='pview')drawPlan();
   const t=nextTarget();
   $('main').style.paddingBottom=$('#bar').offsetHeight+44+'px';
   $('#shoot').textContent=`${t.i<L.pages.length?pageLabel(L.pages[t.i]):(L.split===''?'':sheetLabel(sheetName(curPage()))+' ')+(g.find(s=>s.k===ck).pages.length+1)+'ページ'} ${t.i<L.pages.length?val(L.pages[t.i],t.j,'cap'):(t.j?cfg.capA:cfg.capB)} を撮影`;
@@ -464,7 +503,7 @@ async function take(files,cam){
       drawPages();
       // 前後がそろったページは「撮影中」から消えるので、次に撮る所を表示する
       if(tab==='work'&&fin){const n=L.pages[nextTarget().i];((n&&$('#p-'+n.id))||$('.tabs')).scrollIntoView()}
-      else ($('#p-'+last.p.id+` [data-s="${last.j}"]`)||$('#p-'+last.p.id)).scrollIntoView({block:'center'});
+      else ($('#p-'+last.p.id+` [data-s="${last.j}"]`)||$('#p-'+last.p.id))?.scrollIntoView({block:'center'});
     }
     if(bad.length)toast(`${bad.length}枚は読み込めない形式でした：${bad.join('、')}`,8000);
     else toast(files.length>1?`${done}枚を台帳に入れました。`:fin&&tab==='work'?`${pageLabel(last.p)}の前後がそろったので、「シート一覧」に移しました。`:`${pageLabel(last.p)}に入れました。`);
@@ -557,7 +596,7 @@ function drawBoard(g,x,y,w,h,f,t){
 /* 台帳の画面の写真に看板を重ねる。文字が変わったものだけ描き直す */
 function drawBoards(){
   $$('#pages [data-a=board]').forEach(b=>{b.textContent=at(b.dataset.k).s.bd?'看板を編集':'看板を付ける'});
-  $$('#pages [data-b]').forEach(c=>{
+  $$('#pages [data-b],#pcard [data-b]').forEach(c=>{
     const {p,j,s}=at(c.dataset.b),d=dims.get(s.photo);c.hidden=!s.bd||!d;if(c.hidden)return;
     const k=Math.min(4/d[0],3/d[1]),W=d[0]*k,H=d[1]*k,r=boardRect(W,H,s.bd),t=boardText(p,j),G=geo(s.bd),key=JSON.stringify([t,cfg.boardName,G.w,G.h,G.f]);
     c.style.left=((4-W)/2+r.x)/4*100+'%';c.style.top=((3-H)/2+r.y)/3*100+'%';c.style.width=r.w/4*100+'%';c.style.height=r.h/3*100+'%';
@@ -680,6 +719,183 @@ addEventListener('resize',()=>paintView());
 /* 別のアプリに切り替えたらカメラを止め、戻ったら動かし直す */
 document.addEventListener('visibilitychange',()=>{if(!V||V.mode==='edit')return;if(document.hidden)stopCam();else if(V.mode==='live'&&!V.stream)startCam()});
 
+/* ===== 図面（カメラのアイコンを置き、そこから撮影・編集する） ===== */
+/* 図面は写真と同じ入れ物（photos）に画像で保存し、台帳には L.plans=[{id,name,img,size,pins:[{id,x,y,c,p,mk}]}] を控える
+   size=アイコンの大きさ（図面の長辺に対する割合） x,y=図面の中の位置(0〜1) c=色 p=つないだページ mk=アイコンと一緒に作ったページか */
+const PIN_COLORS=['#e53935','#f57c00','#fdd835','#2e9e46','#1f6fd0','#8e44ad','#37474f'],PIN_SIZE=[.015,.15];
+const isColor=c=>/^#[0-9a-f]{6}$/i.test(c||''),clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+let P=null;       // 開いている図面 {d,url,W,H,k,x,y,fit,sel,put}  k=表示倍率 x,y=図面の左上 sel=選んだアイコン put=置く操作の途中
+let pinPage=null; // 図面から開いた編集画面のページ
+let pdfJob=null;  // ページを選んでいる途中のPDF
+const planOf=id=>L.plans.find(d=>d.id===id),pinOf=()=>P?.sel&&P.d.pins.find(n=>n.id===P.sel)||null;
+/* 明るい色のときは、カメラの絵を黒にして見やすくする */
+function pinSvg(c){
+  const n=parseInt(c.slice(1),16),g=(n>>16)*.299+(n>>8&255)*.587+(n&255)*.114>165?'#1c2529':'#fff';
+  return `<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="23.5" fill="#0006"/><circle cx="24" cy="24" r="22.5" fill="#fff"/><circle cx="24" cy="24" r="20" fill="${c}"/><path fill="${g}" fill-rule="evenodd" d="M13 17h5l2.5-4h7L30 17h5a2.500 2.500 0 0 1 2.500 2.500v12A2.500 2.500 0 0 1 35 34H13a2.500 2.500 0 0 1-2.500-2.500v-12A2.500 2.500 0 0 1 13 17zM24 19.500a5.700 5.700 0 1 0 0 11.400a5.700 5.700 0 1 0 0-11.400zM24 22.200a3 3 0 1 1 0 6a3 3 0 1 1 0-6z"/></svg>`;
+}
+function planList(){
+  return `<button class="pri" style="width:100%;min-height:54px;margin-bottom:12px" data-a="padd">図面を読み込む（PDF・画像）</button>
+  ${L.plans.map(d=>{const u=urls.get(d.img),n=esc(d.name||'図面');return `<div class="card"><button class="shc" style="border:0;padding:0;margin:0" data-a="popen" data-id="${d.id}" aria-label="${n}を開く">${u?`<img alt="" src="${u}" style="object-fit:contain;background:#fff;border:1px solid var(--line)">`:'<i></i>'}<span><b data-pnm="${d.id}">${n}</b><span class="note">アイコン ${d.pins.length}個</span></span>›</button>
+    <div class="row" style="margin-top:10px"><input class="grow" data-pn="${d.id}" value="${esc(d.name)}" aria-label="図面の名前" autocomplete="off"><button class="sm red" data-a="pdel" data-id="${d.id}" aria-label="${n}を削除">削除</button></div></div>`}).join('')||'<p class="note">まだ図面がありません。読み込んだ図面は、この端末の中だけに保存されます。</p>'}`;
+}
+/* ----- 図面の読み込み ----- */
+const PLAN_PX=15e6,PLAN_SIDE=8000; // 図面の細かさの上限（iPhoneで扱える画像の大きさに収める）
+let pdfLib=null;
+const pdfUrl=f=>new URL('pdfjs/'+f,location.href).href;
+function loadPdfLib(){return pdfLib||=import(pdfUrl('pdf.min.mjs')).then(m=>{m.GlobalWorkerOptions.workerSrc=pdfUrl('pdf.worker.min.mjs');return m}).catch(e=>{pdfLib=null;console.warn(e);throw new Error('この端末ではPDFを開けません。図面を画像（JPEG・PNG）にして読み込んでください')})}
+async function openPdf(f){
+  const m=await loadPdfLib(),task=m.getDocument({data:new Uint8Array(await f.arrayBuffer()),cMapUrl:pdfUrl('cmaps/'),cMapPacked:true,standardFontDataUrl:pdfUrl('standard_fonts/'),wasmUrl:pdfUrl('wasm/'),useSystemFonts:true});
+  try{return {task,doc:await task.promise}}
+  catch(e){task.destroy();console.warn(e);throw new Error(e?.name==='PasswordException'?'パスワード付きのPDFは読み込めません':'PDFを開けませんでした')}
+}
+async function pdfCanvas(doc,no,px=PLAN_PX,side=PLAN_SIDE){
+  const pg=await doc.getPage(no),v=pg.getViewport({scale:1}),k=Math.min(Math.sqrt(px/(v.width*v.height)),side/Math.max(v.width,v.height)),c=document.createElement('canvas');
+  c.width=Math.max(1,Math.floor(v.width*k));c.height=Math.max(1,Math.floor(v.height*k));
+  await pg.render({canvas:c,viewport:pg.getViewport({scale:k}),background:'#fff'}).promise;pg.cleanup();return c;
+}
+async function imgCanvas(f){
+  const u=URL.createObjectURL(f);
+  try{const im=await loadImg(u),w=im.naturalWidth,h=im.naturalHeight,k=Math.min(1,Math.sqrt(PLAN_PX/(w*h)),PLAN_SIDE/Math.max(w,h)),c=document.createElement('canvas');
+    c.width=Math.max(1,Math.floor(w*k));c.height=Math.max(1,Math.floor(h*k));const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.imageSmoothingQuality='high';g.drawImage(im,0,0,c.width,c.height);return c}
+  finally{URL.revokeObjectURL(u)}
+}
+async function addPlan(f){
+  if(busy||!L)return;busy=true;let pdf=null;
+  try{
+    toast('図面を読み込み中…',0);
+    const base=oneLine(f.name.replace(/\.[^.]+$/,''))||'図面',head=new TextDecoder('latin1').decode(await f.slice(0,1024).arrayBuffer());
+    if(!head.includes('%PDF-'))return await putPlans([[base,()=>imgCanvas(f)]]);
+    pdf=await openPdf(f);
+    if(pdf.doc.numPages===1)return await putPlans([[base,()=>pdfCanvas(pdf.doc,1)]]);
+    if(!L)return;
+    pdfJob={...pdf,base,sel:new Set()};pdf=null;toastEl.hidden=true;pdfDialog();
+  }catch(e){fail(e,'図面を読み込めませんでした')}
+  finally{busy=false;pdf?.task.destroy()}
+}
+async function putPlans(list){
+  const L0=L;let d;
+  for(const [i,[name,mk]] of list.entries()){
+    if(list.length>1)toast(`図面を読み込み中… ${i+1}/${list.length}`,0);
+    const c=await mk(),t=document.createElement('canvas'),k=Math.min(1,560/Math.max(c.width,c.height));
+    t.width=Math.max(1,Math.round(c.width*k));t.height=Math.max(1,Math.round(c.height*k));const g=t.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,t.width,t.height);g.imageSmoothingQuality='high';g.drawImage(c,0,0,t.width,t.height);
+    const rec={id:uid(),lid:L0.id,w:c.width,h:c.height,buf:await toJpeg(c,.9),thumb:await toJpeg(t,.8)};c.width=c.height=t.width=t.height=0;
+    if(L!==L0)return;
+    await dbPut('photos',rec);d={id:uid(),name,img:rec.id,size:cfg.pinSize,pins:[]};
+    try{await commit(()=>L0.plans.push(d),()=>{L0.plans=L0.plans.filter(x=>x!==d)})}catch(e){await dbDel('photos',rec.id).catch(()=>{});throw e}
+    if(L!==L0)return;
+    urls.set(rec.id,URL.createObjectURL(new Blob([rec.thumb],{type:'image/jpeg'})));
+  }
+  if(list.length===1)await openPlan(d.id);else{tab='plan';drawPages()}
+  toast(list.length===1?'図面を読み込みました。「アイコンを置く」を押して、撮影する場所をタップしてください。':`図面を${list.length}枚読み込みました。`,4000);
+}
+/* 複数ページのPDFは、使うページを選んでもらう */
+function pdfDialog(){
+  const j=pdfJob,n=j.doc.numPages;document.body.append(toastEl);
+  $('#dlg').innerHTML=`<h2>使うページを選ぶ（全${n}ページ）</h2><div class="pgs">${Array.from({length:n},(_,i)=>`<button data-a="ppg" data-n="${i+1}" aria-pressed="false"><span></span>${i+1}ページ</button>`).join('')}</div>
+  <div class="row foot2"><button class="pri grow" data-a="pgo" disabled>ページを選んでください</button><button data-a="close">やめる</button></div>`;
+  $('#dlg').showModal();
+  (async()=>{for(let i=1;i<=Math.min(n,40)&&pdfJob===j;i++){const c=await pdfCanvas(j.doc,i,6e4,400);if(pdfJob===j)$(`[data-a=ppg][data-n="${i}"] span`)?.append(c)}})().catch(e=>console.warn(e));
+}
+$('#dlg').addEventListener('close',()=>{const j=pdfJob;pdfJob=null;j?.task.destroy()});
+$('#pln').onchange=e=>{const f=e.target.files[0];if(f)addPlan(f)};
+/* ----- 図面の表示 ----- */
+async function openPlan(id){
+  const d=planOf(id),r=d&&await dbGet('photos',d.img);if(!r)return toast('図面が見つかりません。');
+  closePlan();P={d,url:URL.createObjectURL(new Blob([r.buf],{type:'image/jpeg'})),W:r.w,H:r.h,k:0,x:0,y:0,fit:0,sel:null,put:false};
+  $('#pv').innerHTML=`<div class="pvb"><button class="sm" data-a="plist">← 図面一覧</button><b class="grow">${esc(d.name||'図面')}</b><button class="sm" data-a="pput" aria-pressed="false">アイコンを置く</button></div>
+  <div class="pvw"><div id="pvs"><div id="pvm"><img alt="図面" draggable="false" src="${P.url}"><div id="pvp"></div></div></div>
+  <div class="pvh" hidden>撮影する場所をタップしてください</div>
+  <div class="pvz"><button data-a="pz" data-n="1.5" aria-label="拡大">＋</button><button data-a="pz" data-n="0.667" aria-label="縮小">−</button><button data-a="pz" data-n="0" class="sm">全体</button></div><div id="pcard" class="card" hidden></div></div>`;
+  planTouch($('#pvs'));tab='pview';drawPages();scrollTo(0,0);
+}
+function closePlan(){if(P)URL.revokeObjectURL(P.url);P=null;const v=$('#pv');if(v){v.innerHTML='';v.hidden=true}}
+/* 画面の大きさに合わせて、全体が見える倍率を決める */
+function fitPlan(all){
+  if(!P||tab!=='pview')return;const s=$('#pvs'),w=s.clientWidth,h=s.clientHeight;if(!w||!h)return;
+  const f=Math.min(w/P.W,h/P.H),keep=!all&&P.k>P.fit*1.01;
+  if(keep){P.x+=(w-P.vw)/2;P.y+=(h-P.vh)/2}else{P.k=f;P.x=(w-P.W*f)/2;P.y=(h-P.H*f)/2}
+  Object.assign(P,{fit:f,vw:w,vh:h});paintPlan();
+}
+function paintPlan(){
+  const w=P.W*P.k,h=P.H*P.k;P.x=clamp(P.x,P.vw*.3-w,P.vw*.7);P.y=clamp(P.y,P.vh*.3-h,P.vh*.7); // 図面が画面の外へ消えないようにする
+  $('#pvm').style.cssText=`left:${P.x}px;top:${P.y}px;width:${w}px;height:${h}px`;
+}
+function zoomPlan(cx,cy,f){const k=clamp(P.k*f,P.fit,Math.max(P.fit*8,2));P.x=cx-(cx-P.x)*k/P.k;P.y=cy-(cy-P.y)*k/P.k;P.k=k;paintPlan()}
+/* アイコンの大きさは図面に対する割合で決めるので、図面と一緒に拡大・縮小される */
+function paintPins(){
+  const no=pageNos(),w=P.d.size*Math.max(P.W,P.H)/P.W*100;
+  $('#pvp').innerHTML=P.d.pins.map(n=>{const p=L.pages.find(p=>p.id===n.p);return `<button class="pin ${n.id===P.sel?'on':''}" data-a="psel" data-id="${n.id}" aria-label="${esc(p?pageLabel(p,no.get(p)):'')}のカメラ" style="left:${n.x*100}%;top:${n.y*100}%;width:${w}%">${pinSvg(n.c)}</button>`}).join('');
+}
+function pageNos(){const no=new Map();sheets().forEach(s=>s.pages.forEach((p,i)=>no.set(p,i+1)));return no}
+function drawPlan(){
+  if(!P)return;const s=$('#pvs');$('#pv').style.top=$('header').offsetHeight+'px';if(P.vw!==s.clientWidth||P.vh!==s.clientHeight)fitPlan();
+  paintPins();const b=$('[data-a=pput]');b.setAttribute('aria-pressed',P.put);b.textContent=P.put?'やめる':'アイコンを置く';$('.pvh').hidden=!P.put;drawCard();
+}
+/* アイコンをタップすると、ふわっと出る撮影内容 */
+function drawCard(){
+  const c=$('#pcard'),n=pinOf(),p=n&&L.pages.find(p=>p.id===n.p);if(!p){P.sel=null;c.hidden=true;c.innerHTML='';c.dataset.id='';P.html='';return}
+  const i=L.pages.indexOf(p),no=pageNos(),pl=val(p,0,'place').filter(Boolean).join(' '),wk=val(p,0,'work').split('\n').filter(Boolean).join('　');
+  const h=`<div class="row"><b class="grow" style="overflow-wrap:anywhere">${esc(pageLabel(p,no.get(p)))}</b><button class="sm" data-a="pclose">閉じる</button></div>
+  <div class="mini">${p.slots.map((s,j)=>{const cap=esc(val(p,j,'cap')),u=s.photo&&urls.get(s.photo);return `<figure><figcaption>${cap}</figcaption>${s.photo?`<span class="pw"><img alt="${cap}の写真" src="${u||''}"><canvas data-b="${i}.${j}" hidden></canvas></span>`:'<p>写真なし</p>'}<button class="sm ${s.photo?'':'pri'}" style="width:100%;border:0;border-radius:0" data-a="shot" data-k="${i}.${j}" aria-label="${cap}を${s.photo?'撮り直す':'ここに撮影'}">${s.photo?'撮り直す':'ここに撮影'}</button></figure>`}).join('')}</div>
+  <p class="sum">${[fmtDate(val(p,0,'date')),pl,wk].filter(Boolean).map(esc).join('<br>')}</p>
+  <button class="pri" style="width:100%;margin-top:8px" data-a="pedit">編集画面を開く</button>
+  <div class="cols" role="group" aria-label="アイコンの色">${PIN_COLORS.map(x=>`<button data-a="pcol" data-c="${x}" style="background:${x}" aria-pressed="${x===n.c}" aria-label="色 ${x}"></button>`).join('')}<input type="color" id="pcolx" value="${n.c}" aria-label="ほかの色を選ぶ"></div>
+  <label class="ck sl"><span style="width:auto">大きさ</span><input type="range" id="psize" min="${PIN_SIZE[0]*100}" max="${PIN_SIZE[1]*100}" step="0.5" value="${P.d.size*100}" aria-label="この図面のアイコンの大きさ"></label>
+  <div class="row"><label for="plink" style="margin:0">ページ</label><select id="plink" class="grow">${L.pages.map(q=>`<option value="${q.id}" ${q===p?'selected':''}>${esc(pageLabel(q,no.get(q)))}（写真${q.slots.filter(s=>s.photo).length}枚）</option>`).join('')}</select><button class="sm red" data-a="pinx">アイコンを消す</button></div>
+  <p class="note">選んだアイコンは、図面の上で指でずらすと移動できます。</p>`;
+  c.hidden=false;if(P.html!==h){P.html=h;const y=c.dataset.id===n.id?c.scrollTop:0;c.innerHTML=h;c.scrollTop=y}
+  if(c.dataset.id!==n.id){c.dataset.id=n.id;c.classList.remove('in');void c.offsetWidth;c.classList.add('in');showPin(n)}
+  drawBoards();
+}
+/* 選んだアイコンが撮影内容の下に隠れるときは、図面をずらす */
+function showPin(n){
+  const c=$('#pcard'),side=c.offsetWidth<P.vw*.7,w=side?P.vw-c.offsetWidth-10:P.vw,h=side?P.vh:P.vh-c.offsetHeight-10,m=Math.min(36,w/3,h/3),x=P.x+n.x*P.W*P.k,y=P.y+n.y*P.H*P.k;
+  P.x+=clamp(x,m,w-m)-x;P.y+=clamp(y,m,h-m)-y;paintPlan();
+}
+function hitPin(q){
+  const r=Math.max(22,P.d.size*Math.max(P.W,P.H)*P.k/2);let best=null,bd=r; // 小さく表示しているときも指で押せるように、当たりを広げる
+  for(const n of P.d.pins){const d=Math.hypot(P.x+n.x*P.W*P.k-q.x,P.y+n.y*P.H*P.k-q.y);if(d<=bd){bd=d;best=n}}
+  return best;
+}
+function tapPlan(q){
+  if(busy||acting)return;
+  if(!P.put){const n=hitPin(q);P.sel=n&&n.id!==P.sel?n.id:null;return drawPlan()}
+  const x=(q.x-P.x)/(P.W*P.k),y=(q.y-P.y)/(P.H*P.k);if(x<0||x>1||y<0||y>1)return toast('図面の上をタップしてください。');
+  // まだ使っていない空のページがあれば、それを使う
+  const k=curKey(),old=L.pages.find(p=>norm(sheetName(p))===k&&blank(p)&&!pinned(p)),p=old||newPageHere();if(!old)L.pages.push(p);
+  const n={id:uid(),x,y,c:isColor(cfg.pinColor)?cfg.pinColor:PIN_COLORS[0],p:p.id,mk:!old};
+  P.d.pins.push(n);P.sel=n.id;P.put=false;L.cur=p.id;touch();drawPages();
+}
+const pinned=p=>L.plans.some(d=>d.pins.some(n=>n.p===p.id));
+const blank=p=>p.slots.every((s,j)=>!s.photo&&s.date===null&&s.work===null&&s.cap===null&&(s.place===null||j===0&&s.place.every((v,i)=>v===null||i===splitAt())));
+/* アイコンと一緒に作ったページが空のまま残るときは、ページも片付ける */
+function tidyPage(n){
+  const p=L.pages.find(p=>p.id===n.p);if(!n.mk||!p||!blank(p)||pinned(p)||L.pages.length<2)return;
+  const k=norm(sheetName(p));L.pages=L.pages.filter(x=>x!==p);if(L.cur===p.id)L.cur=(L.pages.find(x=>norm(sheetName(x))===k)||L.pages[0]).id;
+}
+/* 指の動き：1本=図面をずらす（選んだアイコンの上なら移動） 2本=拡大・縮小 動かさず離す=タップ */
+function planTouch(s){
+  const pts=new Map();let g=null;
+  const pos=e=>{const r=s.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top}};
+  const back=()=>{if(g?.pin){g.pin.x=g.ox;g.pin.y=g.oy;g.pin=null;paintPins()}};
+  s.onpointerdown=e=>{if(!P||pts.size>1||e.button)return;e.preventDefault();try{s.setPointerCapture(e.pointerId)}catch(x){}
+    const q=pos(e);pts.set(e.pointerId,q);
+    if(pts.size===1){const n=!P.put&&!busy&&P.sel?hitPin(q):null,m=n?.id===P.sel?n:null;g={q,moved:false,pin:m,ox:m?.x,oy:m?.y}}
+    else{back();g.moved=true}};
+  s.onpointermove=e=>{const o=pts.get(e.pointerId);if(!o||!P)return;const q=pos(e);
+    if(pts.size===1){
+      if(!g.moved&&Math.hypot(q.x-g.q.x,q.y-g.q.y)<8)return;g.moved=true;
+      if(g.pin){g.pin.x=clamp(g.ox+(q.x-g.q.x)/(P.W*P.k),0,1);g.pin.y=clamp(g.oy+(q.y-g.q.y)/(P.H*P.k),0,1);const b=$(`.pin[data-id="${g.pin.id}"]`);if(b){b.style.left=g.pin.x*100+'%';b.style.top=g.pin.y*100+'%'}}
+      else{P.x+=q.x-o.x;P.y+=q.y-o.y;paintPlan()}
+    }else{const t=[...pts].find(([k])=>k!==e.pointerId)[1],d0=Math.hypot(o.x-t.x,o.y-t.y),d1=Math.hypot(q.x-t.x,q.y-t.y);
+      P.x+=(q.x-o.x)/2;P.y+=(q.y-o.y)/2;zoomPlan((q.x+t.x)/2,(q.y+t.y)/2,d0>1?d1/d0:1)}
+    pts.set(e.pointerId,q)};
+  s.onpointerup=e=>{if(!pts.delete(e.pointerId)||pts.size||!P)return;const h=g;g=null;if(!h.moved)tapPlan(h.q);else if(h.pin){touch();drawPlan();toast('アイコンを移動しました。')}};
+  s.onpointercancel=e=>{if(!pts.delete(e.pointerId))return;back();if(!pts.size)g=null;else g.moved=true};
+  s.addEventListener('wheel',e=>{if(!P)return;e.preventDefault();const q=pos(e);zoomPlan(q.x,q.y,Math.exp(-e.deltaY*.0015))},{passive:false});
+}
+addEventListener('resize',()=>{if(P&&tab==='pview')drawPlan()});
+
 /* ===== 同じ台帳を2つの画面で開いたとき ===== */
 /* 古い内容で上書きして写真が消えるのを防ぐため、後から開いたほうだけを残す */
 const bc='BroadcastChannel' in window?new BroadcastChannel('shashin-daicho'):null;
@@ -695,6 +911,10 @@ document.addEventListener('input',e=>{
     else if(el.id==='v-z')camSet({zoom:+el.value}).catch(()=>{});
     else if(d.bt){const a=boardAuto(V.p,V.j),t=V.bt||[null,null,null,null,null];t[+d.bt]=el.value===a[+d.bt]?null:el.value;V.bt=t.every(x=>x===null)?null:t;paintView()}
     return}
+  if(d.pn){const n=planOf(d.pn);n.name=el.value;$(`[data-pnm="${d.pn}"]`).textContent=el.value||'図面';touch();return}
+  // 色を選んでいる間に撮影内容を作り直すと、選ぶ画面が閉じてしまうため、アイコンだけを描き直す
+  if(el.id==='pcolx'){const n=pinOf();if(n){n.c=cfg.pinColor=el.value;saveCfg();touch();paintPins();$$('.cols button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===n.c))}return}
+  if(el.id==='psize'){if(P){P.d.size=cfg.pinSize=el.value/100;saveCfg();touch();paintPins()}return}
   if(d.c){if(d.c==='place')L.place[+d.i]=el.value;else L[d.c]=el.value;touch();refresh()}
   else if(d.v){const {p,j,s}=at(d.k);let v=el.value;
     const h=inherited(p,j,d.v),b0=sheetName(p);
@@ -708,6 +928,7 @@ document.addEventListener('change',e=>{
   if(id==='v-def'){V.def=e.target.checked;return}
   if(id==='b-on'||id==='b-alb'){const k=id.slice(2);L.board[k]=e.target.checked;cfg.board={...cfg.board,[k]:e.target.checked};saveCfg();touch();return}
   if(id==='proot'){cfg.photoRoot=v;saveCfg();$('#rd').textContent='';ready=null;return} // 端末に覚えるので、次の台帳でも同じになる
+  if(id==='plink'){const n=pinOf();if(n){const o={...n};n.p=v;n.mk=false;tidyPage(o);L.cur=v;touch();drawPages();toast('アイコンをつなぐページを変えました。')}return}
   if(id==='mode'){L.mode=v;touch();refresh()}
   else if(busy&&(id==='split'||id==='sheet')){toast('処理中です。少しお待ちください。');e.target.value=id==='split'?L.split:$('#sheet option[selected]').value}
   else if(id==='split'){L.split=cfg.split=v;saveCfg();touch();drawPages()}
@@ -759,13 +980,30 @@ document.addEventListener('click',async e=>{
     case 'cfg':settings();break;
     case 'out':output();break;
     case 'close':$('#dlg').close();break;
-    case 'tab':tab=b.dataset.n;opened.clear();drawPages();scrollTo(0,0);break;
+    case 'tab':closePlan();tab=b.dataset.n;opened.clear();drawPages();scrollTo(0,0);break;
     case 'osheet':L.cur=id;tab='sheet';opened.clear();touch();drawPages();scrollTo(0,0);break;
     case 'edit':{const p=L.pages[pi];if(!opened.delete(p.id))opened.add(p.id);drawPages();$('#p-'+p.id).scrollIntoView();break}
     case 'newsheet':sheetDialog();break;
     case 'addsheet':addSheet();break;
     case 'shoot':shoot(nextTarget(),true);break;
     case 'board':await editBoard(k);break;
+    case 'padd':pick($('#pln'),null);break;
+    case 'popen':await openPlan(id);break;
+    case 'plist':closePlan();tab='plan';drawPages();scrollTo(0,0);break;
+    case 'pdel':{const d=planOf(id);if(!confirm(`図面「${d.name||'図面'}」とアイコンを削除します。元に戻せません。撮影した写真とページは残ります。よろしいですか？`))return;
+      const old=L.plans;await commit(()=>{L.plans=old.filter(x=>x!==d)},()=>{L.plans=old});drawPages();await dropPhoto(d.img);break}
+    case 'ppg':{const n=+b.dataset.n,s=pdfJob.sel,on=!s.delete(n);if(on)s.add(n);b.setAttribute('aria-pressed',on);const g=$('[data-a=pgo]');g.disabled=!s.size;g.textContent=s.size?`${s.size}ページを読み込む`:'ページを選んでください';break}
+    case 'pgo':{const j=pdfJob;pdfJob=null;$('#dlg').close();busy=true;
+      try{await putPlans([...j.sel].sort((x,y)=>x-y).map(n=>[`${j.base}（${n}ページ）`,()=>pdfCanvas(j.doc,n)]))}catch(x){if(L)drawPages();fail(x,'図面を読み込めませんでした')}finally{busy=false;j.task.destroy()}break}
+    case 'pput':P.put=!P.put;P.sel=null;drawPlan();break;
+    case 'psel':P.sel=P.sel===id?null:id;P.put=false;drawPlan();break;
+    case 'pclose':P.sel=null;drawPlan();break;
+    case 'pz':if(+b.dataset.n)zoomPlan(P.vw/2,P.vh/2,+b.dataset.n);else fitPlan(true);break;
+    case 'pcol':{const n=pinOf();n.c=cfg.pinColor=b.dataset.c;saveCfg();touch();drawPlan();break}
+    case 'pinx':{const n=pinOf();if(!confirm('このアイコンを図面から消します。撮影した写真とページは残ります。よろしいですか？'))return;
+      P.d.pins=P.d.pins.filter(x=>x!==n);P.sel=null;tidyPage(n);touch();drawPages();break}
+    case 'pedit':pinPage=L.cur=pinOf().p;tab='pin';touch();drawPages();scrollTo(0,0);break;
+    case 'pback':tab='pview';drawPages();scrollTo(0,0);break;
     case 'vclose':if(dropShot())closeView();break;
     case 'vshut':shutter();break;
     case 'vretry':retry();break;
@@ -789,9 +1027,9 @@ document.addEventListener('click',async e=>{
       L.pages.forEach(p=>{const i=splitAt(),v=L.split===''?null:p.slots[0].place?.[i]??null;p.slots.forEach(s=>{s.date=s.place=s.work=null});if(v!==null){p.slots[0].place=[null,null,null,null];p.slots[0].place[i]=v}});touch();refresh();toast('全ページを共通の内容に戻しました。')}break;
     case 'addp':{const p=newPageHere();opened.add(p.id);L.pages.push(p);touch();drawPages();$('#p-'+p.id).scrollIntoView();break}
     case 'up':case 'down':{const q=pi+(a==='up'?-1:1);[L.pages[pi],L.pages[q]]=[L.pages[q],L.pages[pi]];touch();drawPages();$('#p-'+L.pages[q].id).scrollIntoView();break}
-    case 'delp':{const p=L.pages[pi];if(!confirm(`${pageLabel(p)}を写真ごと削除します。元に戻せません。よろしいですか？`))return;
-      const old=L.pages.slice(),cur0=L.cur,k0=norm(sheetName(p)); // 画面のページ番号とデータがずれないよう、変えたらすぐ描き直す
-      await commit(()=>{L.pages.splice(pi,1);if(!L.pages.length)L.pages.push(newPage());if(cur0===p.id)L.cur=(L.pages.find(x=>norm(sheetName(x))===k0)||L.pages[0]).id;drawPages()},()=>{L.pages=old;L.cur=cur0;drawPages()});for(const s of p.slots)if(s.photo)await dropPhoto(s.photo);break}
+    case 'delp':{const p=L.pages[pi];if(!confirm(`${pageLabel(p)}を写真ごと削除します。${pinned(p)?'図面のアイコンも消えます。':''}元に戻せません。よろしいですか？`))return;
+      const old=L.pages.slice(),cur0=L.cur,k0=norm(sheetName(p)),pin0=L.plans.map(d=>d.pins);if(tab==='pin')tab='pview'; // 画面のページ番号とデータがずれないよう、変えたらすぐ描き直す
+      await commit(()=>{L.plans.forEach(d=>{d.pins=d.pins.filter(n=>n.p!==p.id)});L.pages.splice(pi,1);if(!L.pages.length)L.pages.push(newPage());if(cur0===p.id)L.cur=(L.pages.find(x=>norm(sheetName(x))===k0)||L.pages[0]).id;drawPages()},()=>{L.plans.forEach((d,i)=>{d.pins=pin0[i]});L.pages=old;L.cur=cur0;drawPages()});for(const s of p.slots)if(s.photo)await dropPhoto(s.photo);break}
     case 'swap':{const [x,y]=L.pages[pi].slots;for(const f of ['photo','bd','bt'])[x[f],y[f]]=[y[f],x[f]];touch();drawPages();break}
     case 'delph':{const {s}=at(k);if(!confirm('この写真を削除します。元に戻せません。よろしいですか？'))return;const o=s.photo,{bd,bt}=s;await commit(()=>{s.photo=s.bd=s.bt=null;drawPages()},()=>{Object.assign(s,{photo:o,bd,bt});drawPages()});await dropPhoto(o);break}
     case 'mk':await make(b.dataset.t);break;
@@ -981,6 +1219,7 @@ async function makeBackup(prog){
   if(String(cfg.boardLines)!==String(DEFAULTS.boardLines))led.pages.forEach((p,i)=>p.slots.forEach((s,j)=>{if(s.bd)s.bt=boardText(L.pages[i],j)}));
   for(const [i,p] of L.pages.entries())for(const [j,s] of p.slots.entries())if(s.photo){const r=await dbGet('photos',s.photo);if(!r)continue;
     const nm=`${String(i+1).padStart(3,'0')}-${j+1}.jpg`;map[s.photo]={file:nm,w:r.w,h:r.h};files.push([nm,r.buf]);prog(++n,L.pages.length*2)}
+  for(const [i,d] of L.plans.entries()){const r=await dbGet('photos',d.img);if(!r)continue;const nm=`zumen-${p2(i+1)}.jpg`;map[d.img]={file:nm,w:r.w,h:r.h};files.push([nm,r.buf])}
   files.unshift(['daicho.json',JSON.stringify({app:'shashin-daicho',v:1,ledger:led,photos:map})]);
   return zip(files);
 }
@@ -995,9 +1234,11 @@ $('#imp').onchange=async e=>{
       num=(v,a,b,z)=>Number.isFinite(v)?Math.min(b,Math.max(a,v)):z,B=b=>({x:num(b.x,0,1,0),y:num(b.y,0,1,1),w:num(b.w,...BL.w,DEFAULTS.board.w),...(b.h==null?{}:{h:num(b.h,...BL.h,DEFAULTS.board.w)}),f:num(b.f,...BL.f,1)}),ob=o.board;
     const l={...newLedger(),title:S(o.title),title2:S(o.title2),date:isDate(o.date)?o.date:'',place:P(o.place)||['','','',''],work:S(o.work),mode:['pair','before','after'].includes(o.mode)?o.mode:'pair',split:SPLITS.includes(o.split)?o.split:'',pages:[]};
     if(ob&&typeof ob==='object')l.board={on:!!ob.on,alb:!!ob.alb,...B(ob),set:!!ob.set};
-    const recs=[];
-    for(const p of o.pages){const q=newPage();for(const j of [0,1]){const s=p.slots[j]||{},t=q.slots[j];t.date=isDate(s.date)||s.date===''?s.date:null;t.place=Array.isArray(s.place)?[0,1,2,3].map(i=>N(s.place[i])):null;t.work=N(s.work);t.cap=N(s.cap);t.bt=Array.isArray(s.bt)?[0,1,2,3,4].map(i=>N(s.bt[i])):null;
+    const recs=[],photos=d.photos,pid=new Map(); // pid=元のページと、読み込んだページの対応（図面のアイコンをつなぎ直すため）
+    for(const p of o.pages){const q=newPage();if(typeof p.id==='string')pid.set(p.id,q.id);for(const j of [0,1]){const s=p.slots[j]||{},t=q.slots[j];t.date=isDate(s.date)||s.date===''?s.date:null;t.place=Array.isArray(s.place)?[0,1,2,3].map(i=>N(s.place[i])):null;t.work=N(s.work);t.cap=N(s.cap);t.bt=Array.isArray(s.bt)?[0,1,2,3,4].map(i=>N(s.bt[i])):null;
       const i=s.photo&&d.photos[s.photo],b=i&&m.get(i.file);if(b){const im=await thumbOf(b);const id=uid();recs.push({id,lid:l.id,...im,buf:b});t.photo=id;if(s.bd&&typeof s.bd==='object')t.bd={on:true,...B(s.bd)}}}l.pages.push(q)}
+    if(Array.isArray(o.plans))for(const d of o.plans){const i=d&&photos[d.img],b=i&&m.get(i.file);if(!b)continue;const id=uid();recs.push({id,lid:l.id,...await thumbOf(b),buf:b});
+      l.plans.push({id:uid(),name:S(d.name),img:id,size:num(d.size,...PIN_SIZE,DEFAULTS.pinSize),pins:(Array.isArray(d.pins)?d.pins:[]).filter(n=>n&&pid.has(n.p)).map(n=>({id:uid(),x:num(n.x,0,1,.5),y:num(n.y,0,1,.5),c:isColor(n.c)?n.c:DEFAULTS.pinColor,p:pid.get(n.p),mk:!!n.mk}))})}
     if(!l.pages.length)l.pages.push(newPage());
     await tx(['ledgers','photos'],'readwrite',t=>{recs.forEach(r=>t.objectStore('photos').put(r));t.objectStore('ledgers').put(l)});
     await home();toast(`「${l.title||'工事件名なし'}」を読み込みました。`);
